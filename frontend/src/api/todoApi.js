@@ -1,0 +1,226 @@
+import {
+  apiRequest,
+  clearAccessToken,
+  setAccessToken,
+} from "./client";
+
+export const LIST_NAME_MAX_LENGTH = 120;
+export const ITEM_TITLE_MAX_LENGTH = 255;
+
+function requirePositiveId(value, label) {
+  const num = Number(value);
+  if (!Number.isInteger(num) || num <= 0) {
+    throw new Error(`${label} must be a positive integer`);
+  }
+  return num;
+}
+
+function validateAndTrimText(value, fieldName, maxLength) {
+  if (typeof value !== "string") {
+    throw new Error(`${fieldName} must be text`);
+  }
+  if (value.includes("\x00")) {
+    throw new Error(`${fieldName} must not contain null bytes`);
+  }
+  const cleaned = value.trim();
+  if (!cleaned) {
+    throw new Error(`${fieldName} must not be empty`);
+  }
+  if (cleaned.length > maxLength) {
+    throw new Error(`${fieldName} must be ${maxLength} characters or fewer`);
+  }
+  return cleaned;
+}
+
+function normalizeNonNegativeInt(value, fieldName) {
+  if (value === null || value === undefined || typeof value === "boolean") {
+    throw new Error(`${fieldName} must be a non-negative integer`);
+  }
+  const num = typeof value === "number" ? value : Number(String(value).trim());
+  if (!Number.isInteger(num) || num < 0) {
+    throw new Error(`${fieldName} must be a non-negative integer`);
+  }
+  return num;
+}
+
+function normalizeBoolean(value, fieldName) {
+  if (typeof value !== "boolean") {
+    throw new Error(`${fieldName} must be true or false`);
+  }
+  return value;
+}
+
+export function signupUser({ email, password } = {}, options = {}) {
+  const cleanEmail = String(email ?? "").trim();
+  const rawPassword = String(password ?? "");
+
+  if (!cleanEmail) {
+    throw new Error("Email is required");
+  }
+  if (!rawPassword) {
+    throw new Error("Password is required");
+  }
+
+  return apiRequest("/auth/signup", {
+    ...options,
+    method: "POST",
+    body: {
+      email: cleanEmail,
+      password: rawPassword,
+    },
+    auth: false,
+  });
+}
+
+export async function loginUser({ email, password } = {}, options = {}) {
+  const cleanEmail = String(email ?? "").trim();
+  const rawPassword = String(password ?? "");
+
+  if (!cleanEmail) {
+    throw new Error("Email is required");
+  }
+  if (!rawPassword) {
+    throw new Error("Password is required");
+  }
+
+  const data = await apiRequest("/auth/login", {
+    ...options,
+    method: "POST",
+    body: {
+      email: cleanEmail,
+      password: rawPassword,
+    },
+    auth: false,
+  });
+
+  if (!data || typeof data.access_token !== "string" || !data.access_token.trim()) {
+    clearAccessToken();
+    throw new Error("Login response did not contain a valid access_token");
+  }
+
+  setAccessToken(data.access_token);
+  return data;
+}
+
+export async function logoutUser(options = {}) {
+  try {
+    await apiRequest("/auth/logout", {
+      ...options,
+      method: "POST",
+    });
+  } finally {
+    clearAccessToken();
+  }
+}
+
+export function fetchLists(options = {}) {
+  return apiRequest("/lists", {
+    ...options,
+    method: "GET",
+  });
+}
+
+export function createList({ name } = {}, options = {}) {
+  const cleanName = validateAndTrimText(name, "List name", LIST_NAME_MAX_LENGTH);
+  return apiRequest("/lists", {
+    ...options,
+    method: "POST",
+    body: {
+      name: cleanName,
+    },
+  });
+}
+
+export function updateList(listId, payload = {}, options = {}) {
+  const validListId = requirePositiveId(listId, "List ID");
+  if (!payload || payload.name === undefined) {
+    throw new Error("List name is required");
+  }
+  const cleanName = validateAndTrimText(
+    payload.name,
+    "List name",
+    LIST_NAME_MAX_LENGTH
+  );
+
+  return apiRequest(`/lists/${validListId}`, {
+    ...options,
+    method: "PATCH",
+    body: {
+      name: cleanName,
+    },
+  });
+}
+
+export function deleteList(listId, options = {}) {
+  const validListId = requirePositiveId(listId, "List ID");
+  return apiRequest(`/lists/${validListId}`, {
+    ...options,
+    method: "DELETE",
+  });
+}
+
+export function fetchItems(listId, options = {}) {
+  const validListId = requirePositiveId(listId, "List ID");
+  return apiRequest(`/lists/${validListId}/items`, {
+    ...options,
+    method: "GET",
+  });
+}
+
+export function createItem(listId, { title, position = 0 } = {}, options = {}) {
+  const validListId = requirePositiveId(listId, "List ID");
+  const cleanTitle = validateAndTrimText(
+    title,
+    "Task title",
+    ITEM_TITLE_MAX_LENGTH
+  );
+  const safePosition = normalizeNonNegativeInt(position, "Position");
+
+  return apiRequest(`/lists/${validListId}/items`, {
+    ...options,
+    method: "POST",
+    body: {
+      title: cleanTitle,
+      position: safePosition,
+    },
+  });
+}
+
+export function updateItem(listId, itemId, payload = {}, options = {}) {
+  const validListId = requirePositiveId(listId, "List ID");
+  const validItemId = requirePositiveId(itemId, "Item ID");
+  const body = {};
+
+  if (payload && payload.title !== undefined) {
+    body.title = validateAndTrimText(
+      payload.title,
+      "Task title",
+      ITEM_TITLE_MAX_LENGTH
+    );
+  }
+  if (payload && payload.completed !== undefined) {
+    body.completed = normalizeBoolean(payload.completed, "Completed status");
+  }
+  if (payload && payload.position !== undefined) {
+    body.position = normalizeNonNegativeInt(payload.position, "Position");
+  }
+
+  if (Object.keys(body).length === 0) {
+    throw new Error("At least one updatable field is required");
+  }
+
+  return apiRequest(`/lists/${validListId}/items/${validItemId}`, {
+    ...options,
+    method: "PATCH",
+    body,
+  });
+}
+
+export function deleteItem(listId, itemId, options = {}) {
+  const validListId = requirePositiveId(listId, "List ID");
+  const validItemId = requirePositiveId(itemId, "Item ID");
+  return apiRequest(`/lists/${validListId}/items/${validItemId}`, {
+    ...options,
+    method: "DELETE",
+  });
+}

@@ -1,0 +1,761 @@
+import { useEffect, useRef, useState } from "react";
+import {
+  clearAccessToken,
+  getAccessToken,
+  setTokenChangeHandler,
+  setUnauthorizedHandler,
+} from "./api/client";
+import {
+  createItem,
+  createList,
+  deleteItem,
+  deleteList,
+  fetchItems,
+  fetchLists,
+  ITEM_TITLE_MAX_LENGTH,
+  LIST_NAME_MAX_LENGTH,
+  loginUser,
+  logoutUser,
+  signupUser,
+  updateItem,
+  updateList,
+} from "./api/todoApi";
+
+export default function App() {
+  const [isAuthenticated, setIsAuthenticated] = useState(() =>
+    Boolean(getAccessToken()),
+  );
+  const [authMode, setAuthMode] = useState("login"); // "login" | "signup"
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [authNotice, setAuthNotice] = useState("");
+  const [errorMessage, setErrorMessage] = useState("");
+
+  const [lists, setLists] = useState([]);
+  const [selectedListId, setSelectedListId] = useState(null);
+  const [items, setItems] = useState([]);
+
+  const [newListName, setNewListName] = useState("");
+  const [editingListId, setEditingListId] = useState(null);
+  const [editingListName, setEditingListName] = useState("");
+  const [confirmDeleteListId, setConfirmDeleteListId] = useState(null);
+
+  const [newItemTitle, setNewItemTitle] = useState("");
+  const [isAuthSubmitting, setIsAuthSubmitting] = useState(false);
+  const [isLoggingOut, setIsLoggingOut] = useState(false);
+  const [isCreatingList, setIsCreatingList] = useState(false);
+  const [isSavingList, setIsSavingList] = useState(false);
+  const [isCreatingItem, setIsCreatingItem] = useState(false);
+  const [busyItemIds, setBusyItemIds] = useState(() => new Set());
+  const [isLoadingLists, setIsLoadingLists] = useState(false);
+  const [isLoadingItems, setIsLoadingItems] = useState(false);
+
+  const listsRequestSeq = useRef(0);
+  const itemsRequestSeq = useRef(0);
+
+  function resetWorkspaceState() {
+    setLists([]);
+    setSelectedListId(null);
+    setItems([]);
+    setEditingListId(null);
+    setEditingListName("");
+    setConfirmDeleteListId(null);
+  }
+
+  useEffect(() => {
+    setTokenChangeHandler((hasToken) => {
+      setIsAuthenticated(hasToken);
+      if (!hasToken) {
+        resetWorkspaceState();
+      }
+    });
+
+    setUnauthorizedHandler(() => {
+      clearAccessToken();
+      setIsAuthenticated(false);
+      resetWorkspaceState();
+      setErrorMessage("Your session expired or was revoked. Please sign in again.");
+    });
+
+    return () => {
+      setTokenChangeHandler(null);
+      setUnauthorizedHandler(null);
+    };
+  }, []);
+
+  useEffect(() => {
+    function handleKeyDown(event) {
+      if (event.key !== "Escape") return;
+      if (editingListId !== null) {
+        setEditingListId(null);
+        setEditingListName("");
+      }
+      if (confirmDeleteListId !== null) {
+        setConfirmDeleteListId(null);
+      }
+    }
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [editingListId, confirmDeleteListId]);
+
+  async function refreshLists(signal) {
+    const seq = ++listsRequestSeq.current;
+    setIsLoadingLists(true);
+    try {
+      const data = await fetchLists({ signal });
+      if (seq !== listsRequestSeq.current) return;
+      const rows = Array.isArray(data) ? data : [];
+      setLists(rows);
+      setSelectedListId((prevId) => {
+        if (rows.length === 0) return null;
+        return rows.some((list) => list.id === prevId) ? prevId : rows[0].id;
+      });
+    } catch (err) {
+      if (seq !== listsRequestSeq.current) return;
+      if (err?.code === "ABORTED" || err?.code === "CANCELLED") return;
+      if (err?.status !== 401) {
+        setErrorMessage(err?.message || "Failed to load lists");
+      }
+    } finally {
+      if (seq === listsRequestSeq.current) {
+        setIsLoadingLists(false);
+      }
+    }
+  }
+
+  async function refreshItems(listId, signal) {
+    const seq = ++itemsRequestSeq.current;
+    if (listId === null || listId === undefined) {
+      setItems([]);
+      setIsLoadingItems(false);
+      return;
+    }
+    setIsLoadingItems(true);
+    try {
+      const data = await fetchItems(listId, { signal });
+      if (seq !== itemsRequestSeq.current) return;
+      setItems(Array.isArray(data) ? data : []);
+    } catch (err) {
+      if (seq !== itemsRequestSeq.current) return;
+      if (err?.code === "ABORTED" || err?.code === "CANCELLED") return;
+      if (err?.status !== 401) {
+        setErrorMessage(err?.message || "Failed to load tasks");
+      }
+    } finally {
+      if (seq === itemsRequestSeq.current) {
+        setIsLoadingItems(false);
+      }
+    }
+  }
+
+  useEffect(() => {
+    if (!isAuthenticated) return;
+    const controller = new AbortController();
+    refreshLists(controller.signal);
+    return () => controller.abort();
+  }, [isAuthenticated]);
+
+  useEffect(() => {
+    if (!isAuthenticated || selectedListId === null) {
+      setItems([]);
+      return;
+    }
+    const controller = new AbortController();
+    refreshItems(selectedListId, controller.signal);
+    return () => controller.abort();
+  }, [isAuthenticated, selectedListId]);
+
+  async function handleAuthSubmit(event) {
+    event.preventDefault();
+    setErrorMessage("");
+    setAuthNotice("");
+    setIsAuthSubmitting(true);
+
+    try {
+      if (authMode === "signup") {
+        await signupUser({ email, password });
+        setAuthMode("login");
+        setPassword("");
+        setAuthNotice("Account created. Sign in with your email and password.");
+      } else {
+        await loginUser({ email, password });
+        setPassword("");
+      }
+    } catch (err) {
+      setErrorMessage(err?.message || "Authentication failed");
+    } finally {
+      setIsAuthSubmitting(false);
+    }
+  }
+
+  async function handleLogout() {
+    setErrorMessage("");
+    setIsLoggingOut(true);
+    try {
+      await logoutUser();
+    } catch (err) {
+      if (err?.status !== 401) {
+        setErrorMessage(err?.message || "Logout completed locally");
+      }
+    } finally {
+      clearAccessToken();
+      setIsAuthenticated(false);
+      resetWorkspaceState();
+      setIsLoggingOut(false);
+    }
+  }
+
+  async function handleCreateList(event) {
+    event.preventDefault();
+    const cleaned = newListName.trim();
+    if (!cleaned) return;
+
+    setErrorMessage("");
+    setIsCreatingList(true);
+    try {
+      const created = await createList({ name: cleaned });
+      setNewListName("");
+      await refreshLists();
+      if (created?.id !== undefined && created?.id !== null) {
+        setSelectedListId(created.id);
+      }
+    } catch (err) {
+      if (err?.status !== 401) {
+        setErrorMessage(err?.message || "Could not create list");
+      }
+    } finally {
+      setIsCreatingList(false);
+    }
+  }
+
+  function startRenameList(list) {
+    setConfirmDeleteListId(null);
+    setEditingListId(list.id);
+    setEditingListName(list.name);
+  }
+
+  async function handleSaveListRename(event, listId) {
+    event.preventDefault();
+    const cleaned = editingListName.trim();
+    if (!cleaned) return;
+
+    setErrorMessage("");
+    setIsSavingList(true);
+    try {
+      await updateList(listId, { name: cleaned });
+      setEditingListId(null);
+      setEditingListName("");
+      await refreshLists();
+    } catch (err) {
+      if (err?.status !== 401) {
+        setErrorMessage(err?.message || "Could not rename list");
+      }
+    } finally {
+      setIsSavingList(false);
+    }
+  }
+
+  async function handleDeleteList(listId) {
+    setErrorMessage("");
+    setConfirmDeleteListId(null);
+    try {
+      await deleteList(listId);
+      if (editingListId === listId) {
+        setEditingListId(null);
+      }
+      await refreshLists();
+    } catch (err) {
+      if (err?.status !== 401) {
+        setErrorMessage(err?.message || "Could not delete list");
+      }
+    }
+  }
+
+  async function handleCreateItem(event) {
+    event.preventDefault();
+    const cleaned = newItemTitle.trim();
+    if (!cleaned || selectedListId === null) return;
+
+    setErrorMessage("");
+    setIsCreatingItem(true);
+    try {
+      await createItem(selectedListId, {
+        title: cleaned,
+        position: items.length,
+      });
+      setNewItemTitle("");
+      await Promise.all([refreshItems(selectedListId), refreshLists()]);
+    } catch (err) {
+      if (err?.status !== 401) {
+        setErrorMessage(err?.message || "Could not add task");
+      }
+    } finally {
+      setIsCreatingItem(false);
+    }
+  }
+
+  function setItemBusy(itemId, busy) {
+    setBusyItemIds((prev) => {
+      const next = new Set(prev);
+      if (busy) next.add(itemId);
+      else next.delete(itemId);
+      return next;
+    });
+  }
+
+  async function handleToggleItem(item) {
+    if (selectedListId === null || !item) return;
+
+    setErrorMessage("");
+    setItemBusy(item.id, true);
+    try {
+      await updateItem(selectedListId, item.id, {
+        completed: !Boolean(item.completed),
+      });
+      await Promise.all([refreshItems(selectedListId), refreshLists()]);
+    } catch (err) {
+      if (err?.status !== 401) {
+        setErrorMessage(err?.message || "Could not update task");
+      }
+    } finally {
+      setItemBusy(item.id, false);
+    }
+  }
+
+  async function handleDeleteItem(itemId) {
+    if (selectedListId === null) return;
+
+    setErrorMessage("");
+    setItemBusy(itemId, true);
+    try {
+      await deleteItem(selectedListId, itemId);
+      await Promise.all([refreshItems(selectedListId), refreshLists()]);
+    } catch (err) {
+      if (err?.status !== 401) {
+        setErrorMessage(err?.message || "Could not delete task");
+      }
+    } finally {
+      setItemBusy(itemId, false);
+    }
+  }
+
+  if (!isAuthenticated) {
+    return (
+      <main className="min-h-screen bg-slate-950 text-slate-100 flex items-center justify-center p-4 sm:p-6">
+        <div className="w-full max-w-md rounded-2xl bg-slate-900 border border-slate-800 p-5 sm:p-6 shadow-xl">
+          <h1 className="text-xl sm:text-2xl font-bold tracking-tight mb-1">
+            Todo Workspace
+          </h1>
+          <p className="text-sm text-slate-400 mb-6">
+            {authMode === "login"
+              ? "Sign in to manage your lists and tasks."
+              : "Create an account (password must be at least 15 characters)."}
+          </p>
+
+          <div
+            role="tablist"
+            aria-label="Authentication mode"
+            className="grid grid-cols-2 gap-2 bg-slate-800/70 p-1 rounded-lg mb-5"
+          >
+            <button
+              type="button"
+              role="tab"
+              aria-selected={authMode === "login"}
+              onClick={() => {
+                setAuthMode("login");
+                setErrorMessage("");
+                setAuthNotice("");
+              }}
+              className={`min-h-[40px] py-2 text-sm font-medium rounded-md transition ${
+                authMode === "login"
+                  ? "bg-indigo-600 text-white"
+                  : "text-slate-300 hover:text-white"
+              }`}
+            >
+              Login
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={authMode === "signup"}
+              onClick={() => {
+                setAuthMode("signup");
+                setErrorMessage("");
+                setAuthNotice("");
+              }}
+              className={`min-h-[40px] py-2 text-sm font-medium rounded-md transition ${
+                authMode === "signup"
+                  ? "bg-indigo-600 text-white"
+                  : "text-slate-300 hover:text-white"
+              }`}
+            >
+              Sign Up
+            </button>
+          </div>
+
+          {authNotice && (
+            <div
+              role="status"
+              className="mb-4 rounded-lg bg-emerald-950/70 border border-emerald-800 px-3.5 py-2.5 text-sm text-emerald-300 break-words"
+            >
+              {authNotice}
+            </div>
+          )}
+
+          {errorMessage && (
+            <div
+              role="alert"
+              className="mb-4 rounded-lg bg-rose-950/70 border border-rose-800 px-3.5 py-2.5 text-sm text-rose-300 break-words"
+            >
+              {errorMessage}
+            </div>
+          )}
+
+          <form onSubmit={handleAuthSubmit} className="space-y-4">
+            <div>
+              <label
+                htmlFor="auth-email"
+                className="block text-xs font-medium text-slate-300 mb-1.5"
+              >
+                Email
+              </label>
+              <input
+                id="auth-email"
+                type="email"
+                autoComplete="email"
+                required
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                placeholder="you@example.com"
+                className="w-full min-h-[44px] rounded-lg bg-slate-800 border border-slate-700 px-3 py-2 text-sm text-white focus:outline-none focus:border-indigo-500"
+              />
+            </div>
+
+            <div>
+              <label
+                htmlFor="auth-password"
+                className="block text-xs font-medium text-slate-300 mb-1.5"
+              >
+                Password
+              </label>
+              <input
+                id="auth-password"
+                type="password"
+                autoComplete={authMode === "login" ? "current-password" : "new-password"}
+                required
+                minLength={authMode === "signup" ? 15 : 1}
+                maxLength={128}
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                placeholder={
+                  authMode === "signup"
+                    ? "At least 15 characters (passphrases welcome)"
+                    : "Enter your password"
+                }
+                className="w-full min-h-[44px] rounded-lg bg-slate-800 border border-slate-700 px-3 py-2 text-sm text-white focus:outline-none focus:border-indigo-500"
+              />
+            </div>
+
+            <button
+              type="submit"
+              disabled={isAuthSubmitting}
+              className="w-full min-h-[44px] rounded-lg bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 py-2.5 text-sm font-semibold text-white transition"
+            >
+              {isAuthSubmitting
+                ? "Please wait..."
+                : authMode === "login"
+                  ? "Sign In"
+                  : "Create Account"}
+            </button>
+          </form>
+        </div>
+      </main>
+    );
+  }
+
+  const activeList = lists.find((list) => list.id === selectedListId) || null;
+  const completedCount = items.filter((item) => item.completed).length;
+  const orderedItems = [...items].sort(
+    (a, b) => Number(Boolean(a.completed)) - Number(Boolean(b.completed)),
+  );
+
+  return (
+    <div className="min-h-screen bg-slate-950 text-slate-100">
+      <header className="sticky top-0 z-10 border-b border-slate-800 bg-slate-900/90 backdrop-blur">
+        <div className="max-w-5xl mx-auto px-4 sm:px-6 py-3 flex items-center justify-between gap-3">
+          <h1 className="text-base sm:text-lg font-bold tracking-tight truncate">
+            Todo Workspace
+          </h1>
+          <button
+            type="button"
+            onClick={handleLogout}
+            disabled={isLoggingOut}
+            className="shrink-0 min-h-[40px] rounded-lg bg-slate-800 hover:bg-rose-600 disabled:opacity-50 px-3.5 py-1.5 text-sm font-medium text-slate-200 hover:text-white transition"
+          >
+            {isLoggingOut ? "Signing out..." : "Logout"}
+          </button>
+        </div>
+      </header>
+
+      <main className="max-w-5xl mx-auto px-4 sm:px-6 py-5 sm:py-6 grid grid-cols-1 md:grid-cols-3 gap-5 sm:gap-6 items-start">
+        {errorMessage && (
+          <div
+            role="alert"
+            className="md:col-span-3 rounded-lg bg-rose-950/70 border border-rose-800 px-3.5 py-2.5 text-sm text-rose-300 break-words"
+          >
+            {errorMessage}
+          </div>
+        )}
+
+        <section className="md:col-span-1 rounded-2xl bg-slate-900 border border-slate-800 p-4 sm:p-5 space-y-4">
+          <div className="flex items-center justify-between">
+            <h2 className="text-xs font-semibold uppercase tracking-wider text-slate-400">
+              Your Lists
+            </h2>
+            <span className="text-xs text-slate-500">{lists.length}</span>
+          </div>
+
+          <form onSubmit={handleCreateList} className="flex flex-col sm:flex-row md:flex-col lg:flex-row gap-2">
+            <label htmlFor="new-list-name" className="sr-only">
+              New list name
+            </label>
+            <input
+              id="new-list-name"
+              type="text"
+              maxLength={LIST_NAME_MAX_LENGTH}
+              value={newListName}
+              onChange={(e) => setNewListName(e.target.value)}
+              placeholder="New list name..."
+              className="flex-1 min-w-0 min-h-[42px] rounded-lg bg-slate-800 border border-slate-700 px-3 py-2 text-sm text-white focus:outline-none focus:border-indigo-500"
+            />
+            <button
+              type="submit"
+              disabled={isCreatingList}
+              className="shrink-0 min-h-[42px] rounded-lg bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 px-4 py-2 text-sm font-medium text-white transition"
+            >
+              {isCreatingList ? "Adding..." : "Add"}
+            </button>
+          </form>
+
+          <ul className="space-y-2">
+            {lists.map((list) => {
+              const isSelected = list.id === selectedListId;
+              const isEditing = editingListId === list.id;
+              const isConfirmingDelete = confirmDeleteListId === list.id;
+
+              return (
+                <li
+                  key={list.id}
+                  className={`rounded-xl p-2.5 transition ${
+                    isSelected
+                      ? "bg-indigo-600/20 border border-indigo-500/40"
+                      : "bg-slate-800/60 border border-transparent"
+                  }`}
+                >
+                  {isEditing ? (
+                    <form
+                      onSubmit={(e) => handleSaveListRename(e, list.id)}
+                      className="space-y-2"
+                    >
+                      <label htmlFor={`rename-list-${list.id}`} className="sr-only">
+                        Rename list {list.name}
+                      </label>
+                      <input
+                        id={`rename-list-${list.id}`}
+                        type="text"
+                        maxLength={LIST_NAME_MAX_LENGTH}
+                        value={editingListName}
+                        onChange={(e) => setEditingListName(e.target.value)}
+                        className="w-full min-h-[40px] rounded-lg bg-slate-900 border border-slate-700 px-2.5 py-1.5 text-sm text-white focus:outline-none focus:border-indigo-500"
+                      />
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="submit"
+                          disabled={isSavingList}
+                          className="flex-1 min-h-[36px] rounded-lg bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 px-2.5 py-1 text-xs font-medium text-white"
+                        >
+                          {isSavingList ? "Saving..." : "Save"}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setEditingListId(null);
+                            setEditingListName("");
+                          }}
+                          className="min-h-[36px] rounded-lg bg-slate-700 hover:bg-slate-600 px-2.5 py-1 text-xs text-slate-200"
+                        >
+                          Cancel
+                        </button>
+                      </div>
+                    </form>
+                  ) : isConfirmingDelete ? (
+                    <div className="space-y-2">
+                      <p className="text-xs text-rose-300 break-words">
+                        Delete &ldquo;{list.name}&rdquo; and all its tasks?
+                      </p>
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteList(list.id)}
+                          className="min-h-[36px] rounded-lg bg-rose-600 hover:bg-rose-500 px-3 py-1 text-xs font-medium text-white"
+                        >
+                          Confirm Delete
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDeleteListId(null)}
+                          className="min-h-[36px] rounded-lg bg-slate-700 hover:bg-slate-600 px-3 py-1 text-xs text-slate-200"
+                        >
+                          Keep
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setSelectedListId(list.id)}
+                        className={`flex-1 min-w-[120px] min-h-[36px] text-left px-1.5 py-1 rounded text-sm font-medium break-words ${
+                          isSelected
+                            ? "text-indigo-200"
+                            : "text-slate-200 hover:text-white"
+                        }`}
+                      >
+                        {list.name}
+                      </button>
+
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <span className="rounded-full bg-slate-900 px-2 py-0.5 text-xs text-slate-400">
+                          {list.open_count} open
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => startRenameList(list)}
+                          aria-label={`Rename ${list.name}`}
+                          className="min-h-[34px] rounded-md px-2 text-xs text-slate-300 hover:bg-slate-700/70 hover:text-white transition"
+                        >
+                          Edit
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDeleteListId(list.id)}
+                          aria-label={`Delete ${list.name}`}
+                          className="min-h-[34px] rounded-md px-2 text-xs text-rose-400 hover:bg-rose-950/60 hover:text-rose-300 transition"
+                        >
+                          Del
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </li>
+              );
+            })}
+            {!isLoadingLists && lists.length === 0 && (
+              <p className="text-xs text-slate-500 py-2">No lists yet.</p>
+            )}
+          </ul>
+        </section>
+
+        <section className="md:col-span-2 rounded-2xl bg-slate-900 border border-slate-800 p-4 sm:p-5 space-y-4">
+          {activeList ? (
+            <>
+              <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1.5 border-b border-slate-800 pb-3">
+                <h2 className="text-lg sm:text-xl font-semibold break-words">
+                  {activeList.name}
+                </h2>
+                <span className="text-xs text-slate-400 shrink-0">
+                  {completedCount} / {items.length} done ({activeList.open_count} open)
+                </span>
+              </div>
+
+              <form onSubmit={handleCreateItem} className="flex flex-col sm:flex-row gap-2">
+                <label htmlFor="new-item-title" className="sr-only">
+                  Add a task
+                </label>
+                <input
+                  id="new-item-title"
+                  type="text"
+                  maxLength={ITEM_TITLE_MAX_LENGTH}
+                  value={newItemTitle}
+                  onChange={(e) => setNewItemTitle(e.target.value)}
+                  placeholder="Add a task..."
+                  className="flex-1 min-w-0 min-h-[44px] rounded-lg bg-slate-800 border border-slate-700 px-3 py-2 text-sm text-white focus:outline-none focus:border-indigo-500"
+                />
+                <button
+                  type="submit"
+                  disabled={isCreatingItem}
+                  className="shrink-0 min-h-[44px] rounded-lg bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 px-4 py-2 text-sm font-semibold text-white transition"
+                >
+                  {isCreatingItem ? "Adding..." : "Add Task"}
+                </button>
+              </form>
+
+              {isLoadingItems ? (
+                <p className="text-sm text-slate-400 py-4 text-center">
+                  Loading tasks...
+                </p>
+              ) : (
+                <ul className="space-y-2">
+                  {orderedItems.map((item) => {
+                    const isBusy = busyItemIds.has(item.id);
+                    const isDone = Boolean(item.completed);
+
+                    return (
+                      <li
+                        key={item.id}
+                        className={`flex items-start sm:items-center justify-between gap-3 rounded-xl border px-3.5 py-2.5 transition ${
+                          isDone
+                            ? "bg-slate-900/60 border-slate-800/70 opacity-80"
+                            : "bg-slate-800/60 border-slate-800"
+                        }`}
+                      >
+                        <label className="flex items-start sm:items-center gap-3 cursor-pointer flex-1 min-w-0 py-0.5">
+                          <input
+                            type="checkbox"
+                            disabled={isBusy}
+                            checked={isDone}
+                            onChange={() => handleToggleItem(item)}
+                            className="mt-0.5 sm:mt-0 h-4 w-4 shrink-0 rounded accent-indigo-500"
+                          />
+                          <span
+                            className={`text-sm break-words ${
+                              isDone
+                                ? "line-through text-slate-500"
+                                : "text-slate-100"
+                            }`}
+                          >
+                            {item.title}
+                          </span>
+                        </label>
+                        <button
+                          type="button"
+                          disabled={isBusy}
+                          onClick={() => handleDeleteItem(item.id)}
+                          aria-label={`Delete task ${item.title}`}
+                          className="shrink-0 min-h-[36px] rounded-md px-2.5 text-xs text-rose-400 hover:bg-rose-950/60 hover:text-rose-300 disabled:opacity-50 transition"
+                        >
+                          Delete
+                        </button>
+                      </li>
+                    );
+                  })}
+                  {orderedItems.length === 0 && (
+                    <p className="text-sm text-slate-500 py-4 text-center">
+                      No tasks in this list yet.
+                    </p>
+                  )}
+                </ul>
+              )}
+            </>
+          ) : (
+            <p className="text-sm text-slate-400 py-8 text-center">
+              {isLoadingLists
+                ? "Loading lists..."
+                : "Create or select a list on the left to view tasks."}
+            </p>
+          )}
+        </section>
+      </main>
+    </div>
+  );
+}

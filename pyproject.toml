@@ -1,0 +1,18 @@
+[project]
+name = "todo-app"
+version = "0.1.0"
+description = "ThinkForge full-stack Todo application"
+requires-python = ">=3.11"
+dependencies = [
+    "fastapi",
+    "uvicorn",
+    "sqlalchemy",
+    "psycopg[binary]",
+    "pyjwt",
+    "pwdlib[argon2]",
+    "python-dotenv",
+    "pydantic[email]",
+]
+
+[tool.vercel]
+entrypoint = "backend/index.py"
