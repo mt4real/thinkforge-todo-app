@@ -3,14 +3,14 @@
   "buildCommand": "cd frontend && npm ci && npm run build",
   "outputDirectory": "frontend/dist",
   "functions": {
-    "backend/index.py": {
+    "backend/main.py": {
       "excludeFiles": ".venv/**,logs/**,__pycache__/**"
     }
   },
   "rewrites": [
     {
       "source": "/api/(.*)",
-      "destination": "/backend/index.py"
+      "destination": "/backend/main.py"
     },
     {
       "source": "/(.*)",
