@@ -6,15 +6,5 @@
     "backend/main.py": {
       "excludeFiles": ".venv/**,logs/**,__pycache__/**"
     }
-  },
-  "rewrites": [
-    {
-      "source": "/api/(.*)",
-      "destination": "/backend/main.py"
-    },
-    {
-      "source": "/(.*)",
-      "destination": "/index.html"
-    }
-  ]
+  }
 }
