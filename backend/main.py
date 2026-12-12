@@ -1,5 +1,5 @@
-import logging
 from logging.handlers import RotatingFileHandler
+import logging
 import os
 from pathlib import Path
 import sys
@@ -172,17 +172,18 @@ async def log_http_requests(request: Request, call_next):
     return response
 
 
-# Register signup, login, and logout routes (publicly reachable)
-app.include_router(auth_router)
+# Register signup, login, and logout routes under /api
+app.include_router(auth_router, prefix="/api")
 
-# Register to-do list and item routes, and require a valid login token for all of them
+# Register to-do list and item routes under /api, requiring a valid login token
 app.include_router(
     todos_router,
+    prefix="/api",
     dependencies=[Depends(get_current_user)],
 )
 
 
 # Simple endpoint to check if the server is running
-@app.get("/health")
+@app.get("/api/health")
 def health_check() -> dict[str, str]:
     return {"status": "ok"}

@@ -5,7 +5,7 @@ from pathlib import Path
 import sys
 
 from dotenv import load_dotenv
-from fastapi import Depends, FastAPI, HTTPException, Request, status
+from fastapi import FastAPI, HTTPException, Request, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from sqlalchemy import create_engine, select
@@ -24,10 +24,7 @@ if PARENT_ENV.exists():
 else:
     load_dotenv()
 
-from auth import get_current_user
-from auth import router as auth_router
 from security import logger, sanitize_log_data
-from todos import router as todos_router
 
 # Configure logging safely for both local development and Vercel serverless
 log_level_name = os.getenv("LOG_LEVEL", "INFO").upper()
@@ -164,11 +161,3 @@ def health_check() -> dict[str, str]:
             detail="Database unavailable",
         )
     return {"status": "ok", "database": "connected"}
-
-
-app.include_router(auth_router, prefix="/api")
-app.include_router(
-    todos_router,
-    prefix="/api",
-    dependencies=[Depends(get_current_user)],
-)
