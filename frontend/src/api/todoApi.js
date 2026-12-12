@@ -61,7 +61,7 @@ export function signupUser({ email, password } = {}, options = {}) {
     throw new Error("Password is required");
   }
 
-  return apiRequest("/auth/signup", {
+  return apiRequest("/api/auth/signup", {
     ...options,
     method: "POST",
     body: {
@@ -83,7 +83,7 @@ export async function loginUser({ email, password } = {}, options = {}) {
     throw new Error("Password is required");
   }
 
-  const data = await apiRequest("/auth/login", {
+  const data = await apiRequest("/api/auth/login", {
     ...options,
     method: "POST",
     body: {
@@ -104,7 +104,7 @@ export async function loginUser({ email, password } = {}, options = {}) {
 
 export async function logoutUser(options = {}) {
   try {
-    await apiRequest("/auth/logout", {
+    await apiRequest("/api/auth/logout", {
       ...options,
       method: "POST",
     });
@@ -114,7 +114,7 @@ export async function logoutUser(options = {}) {
 }
 
 export function fetchLists(options = {}) {
-  return apiRequest("/lists", {
+  return apiRequest("/api/lists", {
     ...options,
     method: "GET",
   });
@@ -122,7 +122,7 @@ export function fetchLists(options = {}) {
 
 export function createList({ name } = {}, options = {}) {
   const cleanName = validateAndTrimText(name, "List name", LIST_NAME_MAX_LENGTH);
-  return apiRequest("/lists", {
+  return apiRequest("/api/lists", {
     ...options,
     method: "POST",
     body: {
@@ -139,10 +139,10 @@ export function updateList(listId, payload = {}, options = {}) {
   const cleanName = validateAndTrimText(
     payload.name,
     "List name",
-    LIST_NAME_MAX_LENGTH
+    LIST_NAME_MAX_LENGTH,
   );
 
-  return apiRequest(`/lists/${validListId}`, {
+  return apiRequest(`/api/lists/${validListId}`, {
     ...options,
     method: "PATCH",
     body: {
@@ -153,7 +153,7 @@ export function updateList(listId, payload = {}, options = {}) {
 
 export function deleteList(listId, options = {}) {
   const validListId = requirePositiveId(listId, "List ID");
-  return apiRequest(`/lists/${validListId}`, {
+  return apiRequest(`/api/lists/${validListId}`, {
     ...options,
     method: "DELETE",
   });
@@ -161,7 +161,7 @@ export function deleteList(listId, options = {}) {
 
 export function fetchItems(listId, options = {}) {
   const validListId = requirePositiveId(listId, "List ID");
-  return apiRequest(`/lists/${validListId}/items`, {
+  return apiRequest(`/api/lists/${validListId}/items`, {
     ...options,
     method: "GET",
   });
@@ -172,11 +172,11 @@ export function createItem(listId, { title, position = 0 } = {}, options = {}) {
   const cleanTitle = validateAndTrimText(
     title,
     "Task title",
-    ITEM_TITLE_MAX_LENGTH
+    ITEM_TITLE_MAX_LENGTH,
   );
   const safePosition = normalizeNonNegativeInt(position, "Position");
 
-  return apiRequest(`/lists/${validListId}/items`, {
+  return apiRequest(`/api/lists/${validListId}/items`, {
     ...options,
     method: "POST",
     body: {
@@ -195,7 +195,7 @@ export function updateItem(listId, itemId, payload = {}, options = {}) {
     body.title = validateAndTrimText(
       payload.title,
       "Task title",
-      ITEM_TITLE_MAX_LENGTH
+      ITEM_TITLE_MAX_LENGTH,
     );
   }
   if (payload && payload.completed !== undefined) {
@@ -209,7 +209,7 @@ export function updateItem(listId, itemId, payload = {}, options = {}) {
     throw new Error("At least one updatable field is required");
   }
 
-  return apiRequest(`/lists/${validListId}/items/${validItemId}`, {
+  return apiRequest(`/api/lists/${validListId}/items/${validItemId}`, {
     ...options,
     method: "PATCH",
     body,
@@ -219,7 +219,7 @@ export function updateItem(listId, itemId, payload = {}, options = {}) {
 export function deleteItem(listId, itemId, options = {}) {
   const validListId = requirePositiveId(listId, "List ID");
   const validItemId = requirePositiveId(itemId, "Item ID");
-  return apiRequest(`/lists/${validListId}/items/${validItemId}`, {
+  return apiRequest(`/api/lists/${validListId}/items/${validItemId}`, {
     ...options,
     method: "DELETE",
   });

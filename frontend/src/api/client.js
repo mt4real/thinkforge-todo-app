@@ -1,6 +1,5 @@
-const RAW_BASE_URL =
-  import.meta.env.VITE_API_BASE_URL || "http://127.0.0.1:8001";
-const BASE_URL = RAW_BASE_URL.replace(/\/+$/, "");
+const RAW_BASE_URL = import.meta.env.VITE_API_BASE_URL ?? "";
+const BASE_URL = RAW_BASE_URL.trim().replace(/\/+$/, "");
 const DEFAULT_TIMEOUT_MS = 10_000;
 
 let inMemoryToken = null;
@@ -131,6 +130,17 @@ function handleUnauthorizedSession() {
   }
 }
 
+function buildRequestUrl(path) {
+  const normalizedPath = path.startsWith("/") ? path : `/${path}`;
+  if (!BASE_URL) {
+    return normalizedPath;
+  }
+  if (BASE_URL.endsWith("/api") && normalizedPath.startsWith("/api/")) {
+    return `${BASE_URL}${normalizedPath.slice(4)}`;
+  }
+  return `${BASE_URL}${normalizedPath}`;
+}
+
 export async function apiRequest(
   path,
   {
@@ -141,7 +151,6 @@ export async function apiRequest(
     signal,
   } = {},
 ) {
-  const normalizedPath = path.startsWith("/") ? path : `/${path}`;
   const headers = {
     Accept: "application/json",
   };
@@ -167,7 +176,7 @@ export async function apiRequest(
 
   let response;
   try {
-    response = await fetch(`${BASE_URL}${normalizedPath}`, {
+    response = await fetch(buildRequestUrl(path), {
       method,
       headers,
       body: body !== undefined ? JSON.stringify(body) : undefined,
