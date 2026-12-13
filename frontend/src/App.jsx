@@ -48,6 +48,22 @@ function isTaskOverdue(item) {
   return due < today;
 }
 
+function computeReorderedItems(sourceList, sourceId, targetId) {
+  if (sourceId === targetId) return sourceList;
+  const fromIndex = sourceList.findIndex((item) => item.id === sourceId);
+  const toIndex = sourceList.findIndex((item) => item.id === targetId);
+  if (fromIndex === -1 || toIndex === -1) return sourceList;
+
+  const updated = [...sourceList];
+  const [moved] = updated.splice(fromIndex, 1);
+  updated.splice(toIndex, 0, moved);
+
+  return updated.map((item, idx) => ({
+    ...item,
+    position: idx,
+  }));
+}
+
 export default function App() {
   const [isAuthenticated, setIsAuthenticated] = useState(() =>
     Boolean(getAccessToken()),
@@ -74,6 +90,9 @@ export default function App() {
   const [editingDueItemId, setEditingDueItemId] = useState(null);
   const [editingDueDate, setEditingDueDate] = useState("");
 
+  const [draggedItemId, setDraggedItemId] = useState(null);
+  const [dragOverItemId, setDragOverItemId] = useState(null);
+
   const [isAuthSubmitting, setIsAuthSubmitting] = useState(false);
   const [isLoggingOut, setIsLoggingOut] = useState(false);
   const [isCreatingList, setIsCreatingList] = useState(false);
@@ -99,6 +118,8 @@ export default function App() {
     setNewItemDueDate("");
     setEditingDueItemId(null);
     setEditingDueDate("");
+    setDraggedItemId(null);
+    setDragOverItemId(null);
   }
 
   useEffect(() => {
@@ -136,6 +157,8 @@ export default function App() {
         setEditingDueItemId(null);
         setEditingDueDate("");
       }
+      setDraggedItemId(null);
+      setDragOverItemId(null);
     }
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
@@ -203,10 +226,14 @@ export default function App() {
       setItems([]);
       setEditingDueItemId(null);
       setEditingDueDate("");
+      setDraggedItemId(null);
+      setDragOverItemId(null);
       return;
     }
     setEditingDueItemId(null);
     setEditingDueDate("");
+    setDraggedItemId(null);
+    setDragOverItemId(null);
     const controller = new AbortController();
     refreshItems(selectedListId, controller.signal);
     return () => controller.abort();
@@ -457,6 +484,101 @@ export default function App() {
     }
   }
 
+  const canDragReorder =
+    itemFilter === "all" &&
+    !isLoadingItems &&
+    !isClearingCompleted &&
+    busyItemIds.size === 0;
+
+  async function persistReorderedPositions(previousItems, nextItems) {
+    if (selectedListId === null) return;
+    const prevById = new Map(previousItems.map((item) => [item.id, item]));
+    const changed = nextItems.filter((item) => {
+      const prev = prevById.get(item.id);
+      return prev && prev.position !== item.position;
+    });
+
+    if (changed.length === 0) return;
+
+    setErrorMessage("");
+    setItems(nextItems);
+    changed.forEach((item) => setItemBusy(item.id, true));
+
+    try {
+      await Promise.all(
+        changed.map((item) =>
+          updateItem(selectedListId, item.id, { position: item.position }),
+        ),
+      );
+      await refreshItems(selectedListId);
+    } catch (err) {
+      setItems(previousItems);
+      if (err?.status !== 401) {
+        setErrorMessage(err?.message || "Could not save task order");
+      }
+    } finally {
+      changed.forEach((item) => setItemBusy(item.id, false));
+    }
+  }
+
+  function handleDragStart(event, item) {
+    if (!canDragReorder || Boolean(item.completed)) {
+      event.preventDefault();
+      return;
+    }
+    setDraggedItemId(item.id);
+    setDragOverItemId(item.id);
+    if (event.dataTransfer) {
+      event.dataTransfer.effectAllowed = "move";
+      event.dataTransfer.setData("text/plain", String(item.id));
+    }
+  }
+
+  function handleDragOver(event, targetItem) {
+    if (
+      !canDragReorder ||
+      draggedItemId === null ||
+      Boolean(targetItem.completed)
+    ) {
+      return;
+    }
+    event.preventDefault();
+    if (event.dataTransfer) {
+      event.dataTransfer.dropEffect = "move";
+    }
+    if (dragOverItemId !== targetItem.id) {
+      setDragOverItemId(targetItem.id);
+    }
+  }
+
+  async function handleDrop(event, targetItem) {
+    event.preventDefault();
+    const rawId =
+      draggedItemId ?? Number(event.dataTransfer?.getData("text/plain") || NaN);
+    setDraggedItemId(null);
+    setDragOverItemId(null);
+
+    if (
+      !canDragReorder ||
+      Number.isNaN(rawId) ||
+      rawId === targetItem.id ||
+      Boolean(targetItem.completed)
+    ) {
+      return;
+    }
+
+    const baseList = [...items].sort(
+      (a, b) => (a.position ?? 0) - (b.position ?? 0) || a.id - b.id,
+    );
+    const reordered = computeReorderedItems(baseList, rawId, targetItem.id);
+    await persistReorderedPositions(items, reordered);
+  }
+
+  function handleDragEnd() {
+    setDraggedItemId(null);
+    setDragOverItemId(null);
+  }
+
   if (!isAuthenticated) {
     return (
       <main className="min-h-screen bg-slate-950 text-slate-100 flex items-center justify-center px-4 py-6 sm:p-6">
@@ -594,9 +716,11 @@ export default function App() {
   const activeList = lists.find((list) => list.id === selectedListId) || null;
   const completedCount = items.filter((item) => Boolean(item.completed)).length;
   const openCount = items.length - completedCount;
-  const orderedItems = [...items].sort(
-    (a, b) => Number(Boolean(a.completed)) - Number(Boolean(b.completed)),
-  );
+  const orderedItems = [...items].sort((a, b) => {
+    const doneDiff = Number(Boolean(a.completed)) - Number(Boolean(b.completed));
+    if (doneDiff !== 0) return doneDiff;
+    return (a.position ?? 0) - (b.position ?? 0) || a.id - b.id;
+  });
   const filteredItems = orderedItems.filter((item) => {
     if (itemFilter === "open") return !Boolean(item.completed);
     if (itemFilter === "done") return Boolean(item.completed);
@@ -915,15 +1039,31 @@ export default function App() {
                     const isDone = Boolean(item.completed);
                     const isOverdue = isTaskOverdue(item);
                     const isEditingDue = editingDueItemId === item.id;
+                    const allowRowDrag = canDragReorder && !isDone && !isBusy;
+                    const isBeingDragged = draggedItemId === item.id;
+                    const isDropTarget =
+                      dragOverItemId === item.id &&
+                      draggedItemId !== null &&
+                      draggedItemId !== item.id &&
+                      !isDone;
 
                     return (
                       <li
                         key={item.id}
+                        draggable={allowRowDrag}
+                        onDragStart={(e) => handleDragStart(e, item)}
+                        onDragOver={(e) => handleDragOver(e, item)}
+                        onDrop={(e) => handleDrop(e, item)}
+                        onDragEnd={handleDragEnd}
                         className={`flex flex-col sm:flex-row sm:items-start justify-between gap-2.5 sm:gap-3 rounded-xl border px-3.5 py-2.5 transition ${
-                          isDone
-                            ? "bg-slate-900/60 border-slate-800/70 opacity-80"
-                            : "bg-slate-800/60 border-slate-800"
-                        }`}
+                          isDropTarget
+                            ? "border-indigo-400 bg-indigo-950/30"
+                            : isBeingDragged
+                              ? "border-indigo-500/60 bg-slate-800/90 opacity-70"
+                              : isDone
+                                ? "bg-slate-900/60 border-slate-800/70 opacity-80"
+                                : "bg-slate-800/60 border-slate-800"
+                        } ${allowRowDrag ? "cursor-grab active:cursor-grabbing" : ""}`}
                       >
                         <div className="flex-1 min-w-0 space-y-1.5">
                           <label className="flex items-start gap-3 cursor-pointer py-0.5">
@@ -1017,7 +1157,16 @@ export default function App() {
                           )}
                         </div>
 
-                        <div className="flex justify-end sm:block shrink-0 border-t sm:border-t-0 border-slate-700/40 pt-1.5 sm:pt-0">
+                        <div className="flex items-center justify-end gap-1.5 shrink-0 border-t sm:border-t-0 border-slate-700/40 pt-1.5 sm:pt-0">
+                          {allowRowDrag && (
+                            <span
+                              title="Drag to reorder"
+                              aria-hidden="true"
+                              className="inline-flex items-center justify-center min-h-[38px] px-1.5 text-xs text-slate-500 select-none"
+                            >
+                              ⋮⋮
+                            </span>
+                          )}
                           <button
                             type="button"
                             disabled={isBusy}
