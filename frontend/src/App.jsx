@@ -21,6 +21,18 @@ import {
   updateList,
 } from "./api/todoApi";
 
+const THEME_STORAGE_KEY = "todo_workspace_theme";
+
+function getInitialTheme() {
+  try {
+    const saved = window.localStorage.getItem(THEME_STORAGE_KEY);
+    if (saved === "light" || saved === "dark") return saved;
+  } catch {
+    // Ignore storage access restrictions
+  }
+  return "dark";
+}
+
 function formatDueDate(dueDate) {
   if (!dueDate) return "";
   const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(dueDate));
@@ -65,6 +77,9 @@ function computeReorderedItems(sourceList, sourceId, targetId) {
 }
 
 export default function App() {
+  const [theme, setTheme] = useState(getInitialTheme);
+  const isDark = theme === "dark";
+
   const [isAuthenticated, setIsAuthenticated] = useState(() =>
     Boolean(getAccessToken()),
   );
@@ -73,6 +88,7 @@ export default function App() {
   const [password, setPassword] = useState("");
   const [authNotice, setAuthNotice] = useState("");
   const [errorMessage, setErrorMessage] = useState("");
+  const [liveAnnouncement, setLiveAnnouncement] = useState("");
 
   const [lists, setLists] = useState([]);
   const [selectedListId, setSelectedListId] = useState(null);
@@ -105,6 +121,31 @@ export default function App() {
 
   const listsRequestSeq = useRef(0);
   const itemsRequestSeq = useRef(0);
+
+  function announce(message) {
+    setLiveAnnouncement("");
+    window.requestAnimationFrame(() => {
+      setLiveAnnouncement(message);
+    });
+  }
+
+  useEffect(() => {
+    document.documentElement.classList.toggle("dark", isDark);
+    document.documentElement.style.colorScheme = isDark ? "dark" : "light";
+    try {
+      window.localStorage.setItem(THEME_STORAGE_KEY, theme);
+    } catch {
+      // Ignore storage access restrictions
+    }
+  }, [theme, isDark]);
+
+  function toggleTheme() {
+    setTheme((prev) => {
+      const next = prev === "dark" ? "light" : "dark";
+      announce(`Switched to ${next} mode`);
+      return next;
+    });
+  }
 
   function resetWorkspaceState() {
     setLists([]);
@@ -149,20 +190,32 @@ export default function App() {
       if (editingListId !== null) {
         setEditingListId(null);
         setEditingListName("");
+        announce("Cancelled list rename");
       }
       if (confirmDeleteListId !== null) {
         setConfirmDeleteListId(null);
+        announce("Cancelled list deletion");
       }
       if (editingDueItemId !== null) {
         setEditingDueItemId(null);
         setEditingDueDate("");
+        announce("Cancelled due date edit");
       }
-      setDraggedItemId(null);
-      setDragOverItemId(null);
+      if (draggedItemId !== null || dragOverItemId !== null) {
+        setDraggedItemId(null);
+        setDragOverItemId(null);
+        announce("Cancelled task reordering");
+      }
     }
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [editingListId, confirmDeleteListId, editingDueItemId]);
+  }, [
+    editingListId,
+    confirmDeleteListId,
+    editingDueItemId,
+    draggedItemId,
+    dragOverItemId,
+  ]);
 
   async function refreshLists(signal) {
     const seq = ++listsRequestSeq.current;
@@ -295,6 +348,7 @@ export default function App() {
         setSelectedListId(created.id);
         setMobilePane("tasks");
       }
+      announce(`Created list ${cleaned}`);
     } catch (err) {
       if (err?.status !== 401) {
         setErrorMessage(err?.message || "Could not create list");
@@ -322,6 +376,7 @@ export default function App() {
       setEditingListId(null);
       setEditingListName("");
       await refreshLists();
+      announce(`Renamed list to ${cleaned}`);
     } catch (err) {
       if (err?.status !== 401) {
         setErrorMessage(err?.message || "Could not rename list");
@@ -331,7 +386,7 @@ export default function App() {
     }
   }
 
-  async function handleDeleteList(listId) {
+  async function handleDeleteList(listId, listName) {
     setErrorMessage("");
     setConfirmDeleteListId(null);
     try {
@@ -340,6 +395,7 @@ export default function App() {
         setEditingListId(null);
       }
       await refreshLists();
+      announce(`Deleted list ${listName || ""}`.trim());
     } catch (err) {
       if (err?.status !== 401) {
         setErrorMessage(err?.message || "Could not delete list");
@@ -363,6 +419,7 @@ export default function App() {
       setNewItemTitle("");
       setNewItemDueDate("");
       await Promise.all([refreshItems(selectedListId), refreshLists()]);
+      announce(`Added task ${cleaned}`);
     } catch (err) {
       if (err?.status !== 401) {
         setErrorMessage(err?.message || "Could not add task");
@@ -389,6 +446,11 @@ export default function App() {
       setEditingDueItemId(null);
       setEditingDueDate("");
       await refreshItems(selectedListId);
+      announce(
+        nextDueDate
+          ? `Due date set to ${formatDueDate(nextDueDate)}`
+          : "Due date cleared",
+      );
     } catch (err) {
       if (err?.status !== 401) {
         setErrorMessage(err?.message || "Could not update due date");
@@ -410,13 +472,17 @@ export default function App() {
   async function handleToggleItem(item) {
     if (selectedListId === null || !item) return;
 
+    const nextCompleted = !Boolean(item.completed);
     setErrorMessage("");
     setItemBusy(item.id, true);
     try {
       await updateItem(selectedListId, item.id, {
-        completed: !Boolean(item.completed),
+        completed: nextCompleted,
       });
       await Promise.all([refreshItems(selectedListId), refreshLists()]);
+      announce(
+        `Marked ${item.title} as ${nextCompleted ? "completed" : "open"}`,
+      );
     } catch (err) {
       if (err?.status !== 401) {
         setErrorMessage(err?.message || "Could not update task");
@@ -426,20 +492,21 @@ export default function App() {
     }
   }
 
-  async function handleDeleteItem(itemId) {
-    if (selectedListId === null) return;
+  async function handleDeleteItem(item) {
+    if (selectedListId === null || !item) return;
 
     setErrorMessage("");
-    setItemBusy(itemId, true);
+    setItemBusy(item.id, true);
     try {
-      await deleteItem(selectedListId, itemId);
+      await deleteItem(selectedListId, item.id);
       await Promise.all([refreshItems(selectedListId), refreshLists()]);
+      announce(`Deleted task ${item.title}`);
     } catch (err) {
       if (err?.status !== 401) {
         setErrorMessage(err?.message || "Could not delete task");
       }
     } finally {
-      setItemBusy(itemId, false);
+      setItemBusy(item.id, false);
     }
   }
 
@@ -467,6 +534,7 @@ export default function App() {
 
       if (succeededCount > 0) {
         await Promise.all([refreshItems(selectedListId), refreshLists()]);
+        announce(`Cleared ${succeededCount} completed task(s)`);
       }
 
       if (failedCount > 0) {
@@ -490,7 +558,11 @@ export default function App() {
     !isClearingCompleted &&
     busyItemIds.size === 0;
 
-  async function persistReorderedPositions(previousItems, nextItems) {
+  async function persistReorderedPositions(
+    previousItems,
+    nextItems,
+    announcementText,
+  ) {
     if (selectedListId === null) return;
     const prevById = new Map(previousItems.map((item) => [item.id, item]));
     const changed = nextItems.filter((item) => {
@@ -502,6 +574,9 @@ export default function App() {
 
     setErrorMessage("");
     setItems(nextItems);
+    if (announcementText) {
+      announce(announcementText);
+    }
     changed.forEach((item) => setItemBusy(item.id, true));
 
     try {
@@ -519,6 +594,34 @@ export default function App() {
     } finally {
       changed.forEach((item) => setItemBusy(item.id, false));
     }
+  }
+
+  async function handleMoveItemByOffset(itemId, direction) {
+    if (!canDragReorder) return;
+    const openSorted = [...items]
+      .filter((item) => !Boolean(item.completed))
+      .sort((a, b) => (a.position ?? 0) - (b.position ?? 0) || a.id - b.id);
+    const currentIndex = openSorted.findIndex((item) => item.id === itemId);
+    const targetIndex = currentIndex + direction;
+    if (
+      currentIndex === -1 ||
+      targetIndex < 0 ||
+      targetIndex >= openSorted.length
+    ) {
+      return;
+    }
+
+    const baseList = [...items].sort(
+      (a, b) => (a.position ?? 0) - (b.position ?? 0) || a.id - b.id,
+    );
+    const targetItem = openSorted[targetIndex];
+    const movedItem = openSorted[currentIndex];
+    const reordered = computeReorderedItems(baseList, itemId, targetItem.id);
+    await persistReorderedPositions(
+      items,
+      reordered,
+      `Moved ${movedItem.title} to position ${targetIndex + 1} of ${openSorted.length}`,
+    );
   }
 
   function handleDragStart(event, item) {
@@ -570,8 +673,19 @@ export default function App() {
     const baseList = [...items].sort(
       (a, b) => (a.position ?? 0) - (b.position ?? 0) || a.id - b.id,
     );
+    const movedItem = baseList.find((item) => item.id === rawId);
     const reordered = computeReorderedItems(baseList, rawId, targetItem.id);
-    await persistReorderedPositions(items, reordered);
+    const openReordered = reordered.filter((item) => !Boolean(item.completed));
+    const newPos =
+      openReordered.findIndex((item) => item.id === rawId) + 1;
+
+    await persistReorderedPositions(
+      items,
+      reordered,
+      movedItem
+        ? `Moved ${movedItem.title} to position ${newPos} of ${openReordered.length}`
+        : "Task order updated",
+    );
   }
 
   function handleDragEnd() {
@@ -579,14 +693,55 @@ export default function App() {
     setDragOverItemId(null);
   }
 
+  const focusRing =
+    "focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 focus-visible:ring-offset-2 " +
+    (isDark ? "focus-visible:ring-offset-slate-900" : "focus-visible:ring-offset-white");
+
+  const themeToggleButton = (
+    <button
+      type="button"
+      onClick={toggleTheme}
+      aria-pressed={isDark}
+      aria-label={isDark ? "Switch to light mode" : "Switch to dark mode"}
+      className={`shrink-0 min-h-[42px] rounded-lg px-3 py-1.5 text-sm font-medium transition ${focusRing} ${
+        isDark
+          ? "bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700"
+          : "bg-slate-100 hover:bg-slate-200 text-slate-800 border border-slate-300"
+      }`}
+    >
+      {isDark ? "Light mode" : "Dark mode"}
+    </button>
+  );
+
   if (!isAuthenticated) {
     return (
-      <main className="min-h-screen bg-slate-950 text-slate-100 flex items-center justify-center px-4 py-6 sm:p-6">
-        <div className="w-full max-w-md rounded-2xl bg-slate-900 border border-slate-800 p-5 sm:p-6 shadow-xl">
-          <h1 className="text-xl sm:text-2xl font-bold tracking-tight mb-1">
-            Todo Workspace
-          </h1>
-          <p className="text-sm text-slate-400 mb-5">
+      <main
+        className={`min-h-screen flex items-center justify-center px-4 py-6 sm:p-6 transition-colors ${
+          isDark ? "bg-slate-950 text-slate-100" : "bg-slate-100 text-slate-900"
+        }`}
+      >
+        <div aria-live="polite" aria-atomic="true" className="sr-only">
+          {liveAnnouncement}
+        </div>
+
+        <div
+          className={`w-full max-w-md rounded-2xl border p-5 sm:p-6 shadow-xl ${
+            isDark
+              ? "bg-slate-900 border-slate-800"
+              : "bg-white border-slate-200"
+          }`}
+        >
+          <div className="flex items-start justify-between gap-3 mb-1">
+            <h1 className="text-xl sm:text-2xl font-bold tracking-tight">
+              Todo Workspace
+            </h1>
+            {themeToggleButton}
+          </div>
+          <p
+            className={`text-sm mb-5 ${
+              isDark ? "text-slate-400" : "text-slate-600"
+            }`}
+          >
             {authMode === "login"
               ? "Sign in to manage your lists and tasks."
               : "Create an account (password must be at least 15 characters)."}
@@ -595,7 +750,9 @@ export default function App() {
           <div
             role="tablist"
             aria-label="Authentication mode"
-            className="grid grid-cols-2 gap-2 bg-slate-800/70 p-1 rounded-xl mb-5"
+            className={`grid grid-cols-2 gap-2 p-1 rounded-xl mb-5 ${
+              isDark ? "bg-slate-800/70" : "bg-slate-100"
+            }`}
           >
             <button
               type="button"
@@ -606,10 +763,12 @@ export default function App() {
                 setErrorMessage("");
                 setAuthNotice("");
               }}
-              className={`min-h-[44px] py-2 text-sm font-medium rounded-lg transition ${
+              className={`min-h-[44px] py-2 text-sm font-medium rounded-lg transition ${focusRing} ${
                 authMode === "login"
                   ? "bg-indigo-600 text-white"
-                  : "text-slate-300 hover:text-white"
+                  : isDark
+                    ? "text-slate-300 hover:text-white"
+                    : "text-slate-700 hover:text-slate-950"
               }`}
             >
               Login
@@ -623,10 +782,12 @@ export default function App() {
                 setErrorMessage("");
                 setAuthNotice("");
               }}
-              className={`min-h-[44px] py-2 text-sm font-medium rounded-lg transition ${
+              className={`min-h-[44px] py-2 text-sm font-medium rounded-lg transition ${focusRing} ${
                 authMode === "signup"
                   ? "bg-indigo-600 text-white"
-                  : "text-slate-300 hover:text-white"
+                  : isDark
+                    ? "text-slate-300 hover:text-white"
+                    : "text-slate-700 hover:text-slate-950"
               }`}
             >
               Sign Up
@@ -636,7 +797,11 @@ export default function App() {
           {authNotice && (
             <div
               role="status"
-              className="mb-4 rounded-lg bg-emerald-950/70 border border-emerald-800 px-3.5 py-2.5 text-sm text-emerald-300 break-words"
+              className={`mb-4 rounded-lg border px-3.5 py-2.5 text-sm break-words ${
+                isDark
+                  ? "bg-emerald-950/70 border-emerald-800 text-emerald-300"
+                  : "bg-emerald-50 border-emerald-300 text-emerald-800"
+              }`}
             >
               {authNotice}
             </div>
@@ -645,7 +810,11 @@ export default function App() {
           {errorMessage && (
             <div
               role="alert"
-              className="mb-4 rounded-lg bg-rose-950/70 border border-rose-800 px-3.5 py-2.5 text-sm text-rose-300 break-words"
+              className={`mb-4 rounded-lg border px-3.5 py-2.5 text-sm break-words ${
+                isDark
+                  ? "bg-rose-950/70 border-rose-800 text-rose-300"
+                  : "bg-rose-50 border-rose-300 text-rose-800"
+              }`}
             >
               {errorMessage}
             </div>
@@ -655,7 +824,9 @@ export default function App() {
             <div>
               <label
                 htmlFor="auth-email"
-                className="block text-xs font-medium text-slate-300 mb-1.5"
+                className={`block text-xs font-medium mb-1.5 ${
+                  isDark ? "text-slate-300" : "text-slate-700"
+                }`}
               >
                 Email
               </label>
@@ -667,14 +838,20 @@ export default function App() {
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 placeholder="you@example.com"
-                className="w-full min-h-[46px] rounded-xl bg-slate-800 border border-slate-700 px-3.5 py-2.5 text-base sm:text-sm text-white focus:outline-none focus:border-indigo-500"
+                className={`w-full min-h-[46px] rounded-xl border px-3.5 py-2.5 text-base sm:text-sm focus:outline-none focus:border-indigo-500 ${
+                  isDark
+                    ? "bg-slate-800 border-slate-700 text-white"
+                    : "bg-white border-slate-300 text-slate-900"
+                }`}
               />
             </div>
 
             <div>
               <label
                 htmlFor="auth-password"
-                className="block text-xs font-medium text-slate-300 mb-1.5"
+                className={`block text-xs font-medium mb-1.5 ${
+                  isDark ? "text-slate-300" : "text-slate-700"
+                }`}
               >
                 Password
               </label>
@@ -692,14 +869,18 @@ export default function App() {
                     ? "At least 15 characters (passphrases welcome)"
                     : "Enter your password"
                 }
-                className="w-full min-h-[46px] rounded-xl bg-slate-800 border border-slate-700 px-3.5 py-2.5 text-base sm:text-sm text-white focus:outline-none focus:border-indigo-500"
+                className={`w-full min-h-[46px] rounded-xl border px-3.5 py-2.5 text-base sm:text-sm focus:outline-none focus:border-indigo-500 ${
+                  isDark
+                    ? "bg-slate-800 border-slate-700 text-white"
+                    : "bg-white border-slate-300 text-slate-900"
+                }`}
               />
             </div>
 
             <button
               type="submit"
               disabled={isAuthSubmitting}
-              className="w-full min-h-[48px] rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 py-2.5 text-base sm:text-sm font-semibold text-white transition"
+              className={`w-full min-h-[48px] rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 py-2.5 text-base sm:text-sm font-semibold text-white transition ${focusRing}`}
             >
               {isAuthSubmitting
                 ? "Please wait..."
@@ -721,6 +902,7 @@ export default function App() {
     if (doneDiff !== 0) return doneDiff;
     return (a.position ?? 0) - (b.position ?? 0) || a.id - b.id;
   });
+  const openOrderedItems = orderedItems.filter((item) => !Boolean(item.completed));
   const filteredItems = orderedItems.filter((item) => {
     if (itemFilter === "open") return !Boolean(item.completed);
     if (itemFilter === "done") return Boolean(item.completed);
@@ -743,20 +925,41 @@ export default function App() {
           : "No tasks to display.";
 
   return (
-    <div className="min-h-screen bg-slate-950 text-slate-100">
-      <header className="sticky top-0 z-10 border-b border-slate-800 bg-slate-900/95 backdrop-blur">
+    <div
+      className={`min-h-screen transition-colors ${
+        isDark ? "bg-slate-950 text-slate-100" : "bg-slate-100 text-slate-900"
+      }`}
+    >
+      <div aria-live="polite" aria-atomic="true" className="sr-only">
+        {liveAnnouncement}
+      </div>
+
+      <header
+        className={`sticky top-0 z-10 border-b backdrop-blur ${
+          isDark
+            ? "border-slate-800 bg-slate-900/95"
+            : "border-slate-200 bg-white/95"
+        }`}
+      >
         <div className="max-w-5xl mx-auto px-4 sm:px-6 py-3 flex items-center justify-between gap-3">
           <h1 className="text-base sm:text-lg font-bold tracking-tight truncate">
             Todo Workspace
           </h1>
-          <button
-            type="button"
-            onClick={handleLogout}
-            disabled={isLoggingOut}
-            className="shrink-0 min-h-[42px] rounded-lg bg-slate-800 hover:bg-rose-600 disabled:opacity-50 px-3.5 py-1.5 text-sm font-medium text-slate-200 hover:text-white transition"
-          >
-            {isLoggingOut ? "Signing out..." : "Logout"}
-          </button>
+          <div className="flex items-center gap-2 shrink-0">
+            {themeToggleButton}
+            <button
+              type="button"
+              onClick={handleLogout}
+              disabled={isLoggingOut}
+              className={`shrink-0 min-h-[42px] rounded-lg px-3.5 py-1.5 text-sm font-medium transition ${focusRing} ${
+                isDark
+                  ? "bg-slate-800 hover:bg-rose-600 text-slate-200 hover:text-white"
+                  : "bg-slate-100 hover:bg-rose-600 text-slate-800 hover:text-white border border-slate-300"
+              } disabled:opacity-50`}
+            >
+              {isLoggingOut ? "Signing out..." : "Logout"}
+            </button>
+          </div>
         </div>
       </header>
 
@@ -764,22 +967,41 @@ export default function App() {
         {errorMessage && (
           <div
             role="alert"
-            className="md:col-span-3 rounded-lg bg-rose-950/70 border border-rose-800 px-3.5 py-2.5 text-sm text-rose-300 break-words"
+            className={`md:col-span-3 rounded-lg border px-3.5 py-2.5 text-sm break-words ${
+              isDark
+                ? "bg-rose-950/70 border-rose-800 text-rose-300"
+                : "bg-rose-50 border-rose-300 text-rose-800"
+            }`}
           >
             {errorMessage}
           </div>
         )}
 
         <section
+          aria-labelledby="lists-section-heading"
           className={`${
             mobilePane === "tasks" ? "hidden md:block" : "block"
-          } md:col-span-1 min-w-0 rounded-2xl bg-slate-900 border border-slate-800 p-4 sm:p-5 space-y-4`}
+          } md:col-span-1 min-w-0 rounded-2xl border p-4 sm:p-5 space-y-4 ${
+            isDark
+              ? "bg-slate-900 border-slate-800"
+              : "bg-white border-slate-200 shadow-sm"
+          }`}
         >
           <div className="flex items-center justify-between">
-            <h2 className="text-xs font-semibold uppercase tracking-wider text-slate-400">
+            <h2
+              id="lists-section-heading"
+              className={`text-xs font-semibold uppercase tracking-wider ${
+                isDark ? "text-slate-400" : "text-slate-600"
+              }`}
+            >
               Your Lists
             </h2>
-            <span className="text-xs text-slate-500">{lists.length}</span>
+            <span
+              aria-label={`${lists.length} total lists`}
+              className={`text-xs ${isDark ? "text-slate-400" : "text-slate-600"}`}
+            >
+              {lists.length}
+            </span>
           </div>
 
           <form onSubmit={handleCreateList} className="flex flex-col sm:flex-row gap-2">
@@ -793,18 +1015,22 @@ export default function App() {
               value={newListName}
               onChange={(e) => setNewListName(e.target.value)}
               placeholder="New list name..."
-              className="flex-1 min-w-0 min-h-[44px] rounded-xl bg-slate-800 border border-slate-700 px-3.5 py-2 text-base sm:text-sm text-white focus:outline-none focus:border-indigo-500"
+              className={`flex-1 min-w-0 min-h-[44px] rounded-xl border px-3.5 py-2 text-base sm:text-sm focus:outline-none focus:border-indigo-500 ${
+                isDark
+                  ? "bg-slate-800 border-slate-700 text-white"
+                  : "bg-slate-50 border-slate-300 text-slate-900"
+              }`}
             />
             <button
               type="submit"
               disabled={isCreatingList}
-              className="shrink-0 min-h-[44px] rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 px-4 py-2 text-sm font-medium text-white transition"
+              className={`shrink-0 min-h-[44px] rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 px-4 py-2 text-sm font-medium text-white transition ${focusRing}`}
             >
               {isCreatingList ? "Adding..." : "Add"}
             </button>
           </form>
 
-          <ul className="space-y-2">
+          <ul aria-label="Todo lists" className="space-y-2">
             {lists.map((list) => {
               const isSelected = list.id === selectedListId;
               const isEditing = editingListId === list.id;
@@ -815,8 +1041,12 @@ export default function App() {
                   key={list.id}
                   className={`rounded-xl p-3 transition ${
                     isSelected
-                      ? "bg-indigo-600/20 border border-indigo-500/40"
-                      : "bg-slate-800/60 border border-transparent"
+                      ? isDark
+                        ? "bg-indigo-600/20 border border-indigo-500/40"
+                        : "bg-indigo-50 border border-indigo-300"
+                      : isDark
+                        ? "bg-slate-800/60 border border-transparent"
+                        : "bg-slate-50 border border-slate-200/80"
                   }`}
                 >
                   {isEditing ? (
@@ -833,13 +1063,17 @@ export default function App() {
                         maxLength={LIST_NAME_MAX_LENGTH}
                         value={editingListName}
                         onChange={(e) => setEditingListName(e.target.value)}
-                        className="w-full min-h-[42px] rounded-lg bg-slate-900 border border-slate-700 px-3 py-1.5 text-base sm:text-sm text-white focus:outline-none focus:border-indigo-500"
+                        className={`w-full min-h-[42px] rounded-lg border px-3 py-1.5 text-base sm:text-sm focus:outline-none focus:border-indigo-500 ${
+                          isDark
+                            ? "bg-slate-900 border-slate-700 text-white"
+                            : "bg-white border-slate-300 text-slate-900"
+                        }`}
                       />
                       <div className="flex flex-wrap items-center gap-2">
                         <button
                           type="submit"
                           disabled={isSavingList}
-                          className="flex-1 min-w-[80px] min-h-[40px] rounded-lg bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 px-3 py-1.5 text-xs font-medium text-white"
+                          className={`flex-1 min-w-[80px] min-h-[40px] rounded-lg bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 px-3 py-1.5 text-xs font-medium text-white ${focusRing}`}
                         >
                           {isSavingList ? "Saving..." : "Save"}
                         </button>
@@ -849,29 +1083,41 @@ export default function App() {
                             setEditingListId(null);
                             setEditingListName("");
                           }}
-                          className="min-h-[40px] rounded-lg bg-slate-700 hover:bg-slate-600 px-3 py-1.5 text-xs text-slate-200"
+                          className={`min-h-[40px] rounded-lg px-3 py-1.5 text-xs ${focusRing} ${
+                            isDark
+                              ? "bg-slate-700 hover:bg-slate-600 text-slate-200"
+                              : "bg-slate-200 hover:bg-slate-300 text-slate-800"
+                          }`}
                         >
                           Cancel
                         </button>
                       </div>
                     </form>
                   ) : isConfirmingDelete ? (
-                    <div className="space-y-2">
-                      <p className="text-xs text-rose-300 break-words">
+                    <div role="region" aria-label={`Confirm deleting ${list.name}`} className="space-y-2">
+                      <p
+                        className={`text-xs break-words ${
+                          isDark ? "text-rose-300" : "text-rose-700"
+                        }`}
+                      >
                         Delete &ldquo;{list.name}&rdquo; and all its tasks?
                       </p>
                       <div className="flex flex-wrap items-center gap-2">
                         <button
                           type="button"
-                          onClick={() => handleDeleteList(list.id)}
-                          className="min-h-[38px] rounded-lg bg-rose-600 hover:bg-rose-500 px-3 py-1 text-xs font-medium text-white"
+                          onClick={() => handleDeleteList(list.id, list.name)}
+                          className={`min-h-[38px] rounded-lg bg-rose-600 hover:bg-rose-500 px-3 py-1 text-xs font-medium text-white ${focusRing}`}
                         >
                           Confirm Delete
                         </button>
                         <button
                           type="button"
                           onClick={() => setConfirmDeleteListId(null)}
-                          className="min-h-[38px] rounded-lg bg-slate-700 hover:bg-slate-600 px-3 py-1 text-xs text-slate-200"
+                          className={`min-h-[38px] rounded-lg px-3 py-1 text-xs ${focusRing} ${
+                            isDark
+                              ? "bg-slate-700 hover:bg-slate-600 text-slate-200"
+                              : "bg-slate-200 hover:bg-slate-300 text-slate-800"
+                          }`}
                         >
                           Keep
                         </button>
@@ -881,36 +1127,60 @@ export default function App() {
                     <div className="space-y-2">
                       <button
                         type="button"
+                        aria-current={isSelected ? "true" : undefined}
                         onClick={() => {
                           setSelectedListId(list.id);
                           setMobilePane("tasks");
+                          announce(`Selected list ${list.name}`);
                         }}
-                        className={`w-full min-h-[40px] text-left px-1.5 py-1 rounded text-sm font-medium break-words flex items-center justify-between gap-2 ${
+                        className={`w-full min-h-[40px] text-left px-1.5 py-1 rounded text-sm font-medium break-words flex items-center justify-between gap-2 ${focusRing} ${
                           isSelected
-                            ? "text-indigo-200"
-                            : "text-slate-200 hover:text-white"
+                            ? isDark
+                              ? "text-indigo-200"
+                              : "text-indigo-900"
+                            : isDark
+                              ? "text-slate-200 hover:text-white"
+                              : "text-slate-800 hover:text-slate-950"
                         }`}
                       >
                         <span className="min-w-0 break-words">{list.name}</span>
-                        <span className="shrink-0 rounded-full bg-slate-900 px-2 py-0.5 text-xs text-slate-400">
+                        <span
+                          className={`shrink-0 rounded-full px-2 py-0.5 text-xs ${
+                            isDark
+                              ? "bg-slate-900 text-slate-300"
+                              : "bg-white text-slate-700 border border-slate-200"
+                          }`}
+                        >
                           {list.open_count} open
                         </span>
                       </button>
 
-                      <div className="flex items-center justify-end gap-1.5 pt-1 border-t border-slate-700/50">
+                      <div
+                        className={`flex items-center justify-end gap-1.5 pt-1 border-t ${
+                          isDark ? "border-slate-700/50" : "border-slate-200"
+                        }`}
+                      >
                         <button
                           type="button"
                           onClick={() => startRenameList(list)}
-                          aria-label={`Rename ${list.name}`}
-                          className="min-h-[36px] rounded-md px-2.5 text-xs text-slate-300 hover:bg-slate-700/70 hover:text-white transition"
+                          aria-label={`Rename list ${list.name}`}
+                          className={`min-h-[36px] rounded-md px-2.5 text-xs transition ${focusRing} ${
+                            isDark
+                              ? "text-slate-300 hover:bg-slate-700/70 hover:text-white"
+                              : "text-slate-700 hover:bg-slate-200 hover:text-slate-950"
+                          }`}
                         >
                           Edit
                         </button>
                         <button
                           type="button"
                           onClick={() => setConfirmDeleteListId(list.id)}
-                          aria-label={`Delete ${list.name}`}
-                          className="min-h-[36px] rounded-md px-2.5 text-xs text-rose-400 hover:bg-rose-950/60 hover:text-rose-300 transition"
+                          aria-label={`Delete list ${list.name}`}
+                          className={`min-h-[36px] rounded-md px-2.5 text-xs transition ${focusRing} ${
+                            isDark
+                              ? "text-rose-400 hover:bg-rose-950/60 hover:text-rose-300"
+                              : "text-rose-600 hover:bg-rose-50 hover:text-rose-700"
+                          }`}
                         >
                           Del
                         </button>
@@ -921,26 +1191,49 @@ export default function App() {
               );
             })}
             {!isLoadingLists && lists.length === 0 && (
-              <p className="text-xs text-slate-500 py-2">No lists yet.</p>
+              <p
+                className={`text-xs py-2 ${
+                  isDark ? "text-slate-400" : "text-slate-600"
+                }`}
+              >
+                No lists yet.
+              </p>
             )}
           </ul>
         </section>
 
         <section
+          aria-labelledby="active-list-heading"
           className={`${
             mobilePane === "lists" ? "hidden md:block" : "block"
-          } md:col-span-2 min-w-0 rounded-2xl bg-slate-900 border border-slate-800 p-4 sm:p-5 space-y-4`}
+          } md:col-span-2 min-w-0 rounded-2xl border p-4 sm:p-5 space-y-4 ${
+            isDark
+              ? "bg-slate-900 border-slate-800"
+              : "bg-white border-slate-200 shadow-sm"
+          }`}
         >
-          <div className="flex items-center justify-between gap-2 md:hidden border-b border-slate-800 pb-2.5">
+          <div
+            className={`flex items-center justify-between gap-2 md:hidden border-b pb-2.5 ${
+              isDark ? "border-slate-800" : "border-slate-200"
+            }`}
+          >
             <button
               type="button"
               onClick={() => setMobilePane("lists")}
-              className="shrink-0 min-h-[38px] rounded-lg bg-slate-800 hover:bg-slate-700 px-3 py-1.5 text-xs font-medium text-slate-200 transition"
+              className={`shrink-0 min-h-[38px] rounded-lg px-3 py-1.5 text-xs font-medium transition ${focusRing} ${
+                isDark
+                  ? "bg-slate-800 hover:bg-slate-700 text-slate-200"
+                  : "bg-slate-100 hover:bg-slate-200 text-slate-800"
+              }`}
             >
               ← All Lists ({lists.length})
             </button>
             {activeList && (
-              <span className="text-xs text-slate-400 truncate min-w-0">
+              <span
+                className={`text-xs truncate min-w-0 ${
+                  isDark ? "text-slate-400" : "text-slate-600"
+                }`}
+              >
                 {activeList.name}
               </span>
             )}
@@ -948,11 +1241,22 @@ export default function App() {
 
           {activeList ? (
             <>
-              <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1.5 border-b border-slate-800 pb-3">
-                <h2 className="text-lg sm:text-xl font-semibold min-w-0 break-words">
+              <div
+                className={`flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1.5 border-b pb-3 ${
+                  isDark ? "border-slate-800" : "border-slate-200"
+                }`}
+              >
+                <h2
+                  id="active-list-heading"
+                  className="text-lg sm:text-xl font-semibold min-w-0 break-words"
+                >
                   {activeList.name}
                 </h2>
-                <span className="text-xs text-slate-400 shrink-0">
+                <span
+                  className={`text-xs shrink-0 ${
+                    isDark ? "text-slate-400" : "text-slate-600"
+                  }`}
+                >
                   {completedCount} / {items.length} done ({activeList.open_count} open)
                 </span>
               </div>
@@ -968,10 +1272,14 @@ export default function App() {
                   value={newItemTitle}
                   onChange={(e) => setNewItemTitle(e.target.value)}
                   placeholder="Add a task..."
-                  className="flex-1 min-w-0 min-h-[44px] rounded-xl bg-slate-800 border border-slate-700 px-3.5 py-2 text-base sm:text-sm text-white focus:outline-none focus:border-indigo-500"
+                  className={`flex-1 min-w-0 min-h-[44px] rounded-xl border px-3.5 py-2 text-base sm:text-sm focus:outline-none focus:border-indigo-500 ${
+                    isDark
+                      ? "bg-slate-800 border-slate-700 text-white"
+                      : "bg-slate-50 border-slate-300 text-slate-900"
+                  }`}
                 />
                 <label htmlFor="new-item-due-date" className="sr-only">
-                  Due date
+                  Task due date
                 </label>
                 <input
                   id="new-item-due-date"
@@ -979,12 +1287,16 @@ export default function App() {
                   value={newItemDueDate}
                   onChange={(e) => setNewItemDueDate(e.target.value)}
                   aria-label="Task due date"
-                  className="w-full sm:w-auto min-w-0 min-h-[44px] rounded-xl bg-slate-800 border border-slate-700 px-3 py-2 text-base sm:text-sm text-slate-200 focus:outline-none focus:border-indigo-500"
+                  className={`w-full sm:w-auto min-w-0 min-h-[44px] rounded-xl border px-3 py-2 text-base sm:text-sm focus:outline-none focus:border-indigo-500 ${
+                    isDark
+                      ? "bg-slate-800 border-slate-700 text-slate-200"
+                      : "bg-slate-50 border-slate-300 text-slate-900"
+                  }`}
                 />
                 <button
                   type="submit"
                   disabled={isCreatingItem}
-                  className="w-full sm:w-auto shrink-0 min-h-[44px] rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 px-4 py-2 text-sm font-semibold text-white transition"
+                  className={`w-full sm:w-auto shrink-0 min-h-[44px] rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 px-4 py-2 text-sm font-semibold text-white transition ${focusRing}`}
                 >
                   {isCreatingItem ? "Adding..." : "Add Task"}
                 </button>
@@ -1003,11 +1315,16 @@ export default function App() {
                         key={tab.key}
                         type="button"
                         aria-pressed={isActive}
-                        onClick={() => setItemFilter(tab.key)}
-                        className={`min-h-[38px] rounded-lg px-3 py-1.5 text-xs font-medium transition ${
+                        onClick={() => {
+                          setItemFilter(tab.key);
+                          announce(`Showing ${tab.label}`);
+                        }}
+                        className={`min-h-[38px] rounded-lg px-3 py-1.5 text-xs font-medium transition ${focusRing} ${
                           isActive
                             ? "bg-indigo-600 text-white"
-                            : "bg-slate-800/80 text-slate-300 hover:bg-slate-800 hover:text-white"
+                            : isDark
+                              ? "bg-slate-800/80 text-slate-300 hover:bg-slate-800 hover:text-white"
+                              : "bg-slate-100 text-slate-700 hover:bg-slate-200 hover:text-slate-950"
                         }`}
                       >
                         {tab.label}
@@ -1020,7 +1337,12 @@ export default function App() {
                   type="button"
                   onClick={handleClearCompleted}
                   disabled={completedCount === 0 || isClearingCompleted}
-                  className="w-full sm:w-auto min-h-[38px] rounded-lg bg-slate-800/80 hover:bg-rose-950/60 disabled:opacity-40 disabled:pointer-events-none px-3 py-1.5 text-xs font-medium text-rose-300 hover:text-rose-200 transition"
+                  aria-label={`Clear ${completedCount} completed tasks`}
+                  className={`w-full sm:w-auto min-h-[38px] rounded-lg disabled:opacity-40 disabled:pointer-events-none px-3 py-1.5 text-xs font-medium transition ${focusRing} ${
+                    isDark
+                      ? "bg-slate-800/80 hover:bg-rose-950/60 text-rose-300 hover:text-rose-200"
+                      : "bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200"
+                  }`}
                 >
                   {isClearingCompleted
                     ? "Clearing..."
@@ -1029,17 +1351,30 @@ export default function App() {
               </div>
 
               {isLoadingItems ? (
-                <p className="text-sm text-slate-400 py-4 text-center">
+                <p
+                  role="status"
+                  className={`text-sm py-4 text-center ${
+                    isDark ? "text-slate-400" : "text-slate-600"
+                  }`}
+                >
                   Loading tasks...
                 </p>
               ) : (
-                <ul className="space-y-2">
+                <ul aria-label={`Tasks in ${activeList.name}`} className="space-y-2">
                   {filteredItems.map((item) => {
                     const isBusy = busyItemIds.has(item.id);
                     const isDone = Boolean(item.completed);
                     const isOverdue = isTaskOverdue(item);
                     const isEditingDue = editingDueItemId === item.id;
                     const allowRowDrag = canDragReorder && !isDone && !isBusy;
+                    const openIndex = isDone
+                      ? -1
+                      : openOrderedItems.findIndex((o) => o.id === item.id);
+                    const canMoveUp = allowRowDrag && openIndex > 0;
+                    const canMoveDown =
+                      allowRowDrag &&
+                      openIndex !== -1 &&
+                      openIndex < openOrderedItems.length - 1;
                     const isBeingDragged = draggedItemId === item.id;
                     const isDropTarget =
                       dragOverItemId === item.id &&
@@ -1057,12 +1392,18 @@ export default function App() {
                         onDragEnd={handleDragEnd}
                         className={`flex flex-col sm:flex-row sm:items-start justify-between gap-2.5 sm:gap-3 rounded-xl border px-3.5 py-2.5 transition ${
                           isDropTarget
-                            ? "border-indigo-400 bg-indigo-950/30"
+                            ? isDark
+                              ? "border-indigo-400 bg-indigo-950/30"
+                              : "border-indigo-500 bg-indigo-50"
                             : isBeingDragged
-                              ? "border-indigo-500/60 bg-slate-800/90 opacity-70"
+                              ? "border-indigo-500/60 opacity-70"
                               : isDone
-                                ? "bg-slate-900/60 border-slate-800/70 opacity-80"
-                                : "bg-slate-800/60 border-slate-800"
+                                ? isDark
+                                  ? "bg-slate-900/60 border-slate-800/70 opacity-80"
+                                  : "bg-slate-100/80 border-slate-200 opacity-80"
+                                : isDark
+                                  ? "bg-slate-800/60 border-slate-800"
+                                  : "bg-slate-50 border-slate-200"
                         } ${allowRowDrag ? "cursor-grab active:cursor-grabbing" : ""}`}
                       >
                         <div className="flex-1 min-w-0 space-y-1.5">
@@ -1071,14 +1412,19 @@ export default function App() {
                               type="checkbox"
                               disabled={isBusy}
                               checked={isDone}
+                              aria-label={`Mark "${item.title}" as ${
+                                isDone ? "incomplete" : "complete"
+                              }`}
                               onChange={() => handleToggleItem(item)}
-                              className="mt-0.5 h-5 w-5 shrink-0 rounded accent-indigo-500"
+                              className={`mt-0.5 h-5 w-5 shrink-0 rounded accent-indigo-500 ${focusRing}`}
                             />
                             <span
                               className={`text-sm min-w-0 break-words ${
                                 isDone
                                   ? "line-through text-slate-500"
-                                  : "text-slate-100"
+                                  : isDark
+                                    ? "text-slate-100"
+                                    : "text-slate-900"
                               }`}
                             >
                               {item.title}
@@ -1087,13 +1433,20 @@ export default function App() {
 
                           {isEditingDue ? (
                             <div className="flex flex-wrap items-center gap-2 pl-0 sm:pl-8">
+                              <label htmlFor={`edit-due-${item.id}`} className="sr-only">
+                                Due date for {item.title}
+                              </label>
                               <input
+                                id={`edit-due-${item.id}`}
                                 type="date"
                                 disabled={isBusy}
                                 value={editingDueDate}
                                 onChange={(e) => setEditingDueDate(e.target.value)}
-                                aria-label={`Edit due date for ${item.title}`}
-                                className="min-w-0 min-h-[36px] rounded-lg bg-slate-900 border border-slate-700 px-2.5 py-1 text-sm sm:text-xs text-white focus:outline-none focus:border-indigo-500"
+                                className={`min-w-0 min-h-[36px] rounded-lg border px-2.5 py-1 text-sm sm:text-xs focus:outline-none focus:border-indigo-500 ${
+                                  isDark
+                                    ? "bg-slate-900 border-slate-700 text-white"
+                                    : "bg-white border-slate-300 text-slate-900"
+                                }`}
                               />
                               <button
                                 type="button"
@@ -1101,7 +1454,8 @@ export default function App() {
                                 onClick={() =>
                                   handleSaveDueDate(item.id, editingDueDate)
                                 }
-                                className="min-h-[36px] rounded-lg bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 px-2.5 py-1 text-xs font-medium text-white"
+                                aria-label={`Save due date for ${item.title}`}
+                                className={`min-h-[36px] rounded-lg bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 px-2.5 py-1 text-xs font-medium text-white ${focusRing}`}
                               >
                                 Save
                               </button>
@@ -1110,7 +1464,12 @@ export default function App() {
                                   type="button"
                                   disabled={isBusy}
                                   onClick={() => handleSaveDueDate(item.id, "")}
-                                  className="min-h-[36px] rounded-lg bg-rose-950/70 hover:bg-rose-900/70 disabled:opacity-50 px-2.5 py-1 text-xs text-rose-300"
+                                  aria-label={`Clear due date for ${item.title}`}
+                                  className={`min-h-[36px] rounded-lg disabled:opacity-50 px-2.5 py-1 text-xs ${focusRing} ${
+                                    isDark
+                                      ? "bg-rose-950/70 hover:bg-rose-900/70 text-rose-300"
+                                      : "bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200"
+                                  }`}
                                 >
                                   Clear
                                 </button>
@@ -1122,7 +1481,12 @@ export default function App() {
                                   setEditingDueItemId(null);
                                   setEditingDueDate("");
                                 }}
-                                className="min-h-[36px] rounded-lg bg-slate-700 hover:bg-slate-600 disabled:opacity-50 px-2.5 py-1 text-xs text-slate-200"
+                                aria-label={`Cancel editing due date for ${item.title}`}
+                                className={`min-h-[36px] rounded-lg disabled:opacity-50 px-2.5 py-1 text-xs ${focusRing} ${
+                                  isDark
+                                    ? "bg-slate-700 hover:bg-slate-600 text-slate-200"
+                                    : "bg-slate-200 hover:bg-slate-300 text-slate-800"
+                                }`}
                               >
                                 Cancel
                               </button>
@@ -1133,15 +1497,23 @@ export default function App() {
                                 <span
                                   className={`inline-flex items-center rounded-md px-2 py-0.5 text-xs ${
                                     isOverdue
-                                      ? "bg-rose-950/80 text-rose-300 border border-rose-800/70"
-                                      : "bg-slate-900/90 text-slate-400"
+                                      ? isDark
+                                        ? "bg-rose-950/80 text-rose-300 border border-rose-800/70"
+                                        : "bg-rose-100 text-rose-800 border border-rose-300"
+                                      : isDark
+                                        ? "bg-slate-900/90 text-slate-400"
+                                        : "bg-slate-200/80 text-slate-700"
                                   }`}
                                 >
                                   Due {formatDueDate(item.due_date)}
                                   {isOverdue ? " · Overdue" : ""}
                                 </span>
                               ) : (
-                                <span className="text-xs text-slate-500">
+                                <span
+                                  className={`text-xs ${
+                                    isDark ? "text-slate-400" : "text-slate-600"
+                                  }`}
+                                >
                                   No due date
                                 </span>
                               )}
@@ -1149,7 +1521,16 @@ export default function App() {
                                 type="button"
                                 disabled={isBusy}
                                 onClick={() => startEditDueDate(item)}
-                                className="min-h-[32px] text-xs text-indigo-400 hover:text-indigo-300 disabled:opacity-50"
+                                aria-label={
+                                  item.due_date
+                                    ? `Edit due date for ${item.title}`
+                                    : `Set due date for ${item.title}`
+                                }
+                                className={`min-h-[32px] rounded px-1.5 text-xs disabled:opacity-50 ${focusRing} ${
+                                  isDark
+                                    ? "text-indigo-400 hover:text-indigo-300"
+                                    : "text-indigo-600 hover:text-indigo-700"
+                                }`}
                               >
                                 {item.due_date ? "Edit date" : "Set date"}
                               </button>
@@ -1157,22 +1538,62 @@ export default function App() {
                           )}
                         </div>
 
-                        <div className="flex items-center justify-end gap-1.5 shrink-0 border-t sm:border-t-0 border-slate-700/40 pt-1.5 sm:pt-0">
+                        <div
+                          className={`flex items-center justify-end gap-1 shrink-0 border-t sm:border-t-0 pt-1.5 sm:pt-0 ${
+                            isDark ? "border-slate-700/40" : "border-slate-200"
+                          }`}
+                        >
                           {allowRowDrag && (
-                            <span
-                              title="Drag to reorder"
-                              aria-hidden="true"
-                              className="inline-flex items-center justify-center min-h-[38px] px-1.5 text-xs text-slate-500 select-none"
-                            >
-                              ⋮⋮
-                            </span>
+                            <>
+                              <button
+                                type="button"
+                                disabled={!canMoveUp}
+                                onClick={() => handleMoveItemByOffset(item.id, -1)}
+                                aria-label={`Move "${item.title}" up`}
+                                title="Move up"
+                                className={`min-h-[38px] min-w-[34px] rounded-md px-2 text-xs disabled:opacity-30 transition ${focusRing} ${
+                                  isDark
+                                    ? "text-slate-300 hover:bg-slate-700/70 hover:text-white"
+                                    : "text-slate-700 hover:bg-slate-200 hover:text-slate-950"
+                                }`}
+                              >
+                                ↑
+                              </button>
+                              <button
+                                type="button"
+                                disabled={!canMoveDown}
+                                onClick={() => handleMoveItemByOffset(item.id, 1)}
+                                aria-label={`Move "${item.title}" down`}
+                                title="Move down"
+                                className={`min-h-[38px] min-w-[34px] rounded-md px-2 text-xs disabled:opacity-30 transition ${focusRing} ${
+                                  isDark
+                                    ? "text-slate-300 hover:bg-slate-700/70 hover:text-white"
+                                    : "text-slate-700 hover:bg-slate-200 hover:text-slate-950"
+                                }`}
+                              >
+                                ↓
+                              </button>
+                              <span
+                                title="Drag to reorder"
+                                aria-hidden="true"
+                                className={`hidden sm:inline-flex items-center justify-center min-h-[38px] px-1 text-xs select-none ${
+                                  isDark ? "text-slate-500" : "text-slate-400"
+                                }`}
+                              >
+                                ⋮⋮
+                              </span>
+                            </>
                           )}
                           <button
                             type="button"
                             disabled={isBusy}
-                            onClick={() => handleDeleteItem(item.id)}
+                            onClick={() => handleDeleteItem(item)}
                             aria-label={`Delete task ${item.title}`}
-                            className="min-h-[38px] rounded-md px-2.5 text-xs text-rose-400 hover:bg-rose-950/60 hover:text-rose-300 disabled:opacity-50 transition"
+                            className={`min-h-[38px] rounded-md px-2.5 text-xs disabled:opacity-50 transition ${focusRing} ${
+                              isDark
+                                ? "text-rose-400 hover:bg-rose-950/60 hover:text-rose-300"
+                                : "text-rose-600 hover:bg-rose-50 hover:text-rose-700"
+                            }`}
                           >
                             Delete
                           </button>
@@ -1181,7 +1602,11 @@ export default function App() {
                     );
                   })}
                   {filteredItems.length === 0 && (
-                    <p className="text-sm text-slate-500 py-4 text-center">
+                    <p
+                      className={`text-sm py-4 text-center ${
+                        isDark ? "text-slate-400" : "text-slate-600"
+                      }`}
+                    >
                       {emptyMessage}
                     </p>
                   )}
@@ -1189,7 +1614,11 @@ export default function App() {
               )}
             </>
           ) : (
-            <p className="text-sm text-slate-400 py-8 text-center">
+            <p
+              className={`text-sm py-8 text-center ${
+                isDark ? "text-slate-400" : "text-slate-600"
+              }`}
+            >
               {isLoadingLists
                 ? "Loading lists..."
                 : "Create or select a list to view tasks."}
