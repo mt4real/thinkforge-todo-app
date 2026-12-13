@@ -21,6 +21,33 @@ import {
   updateList,
 } from "./api/todoApi";
 
+function formatDueDate(dueDate) {
+  if (!dueDate) return "";
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(dueDate));
+  const parsed = match
+    ? new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]))
+    : new Date(dueDate);
+  if (Number.isNaN(parsed.getTime())) return String(dueDate);
+  return parsed.toLocaleDateString(undefined, {
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+  });
+}
+
+function isTaskOverdue(item) {
+  if (!item?.due_date || Boolean(item.completed)) return false;
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(item.due_date));
+  const due = match
+    ? new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]))
+    : new Date(item.due_date);
+  if (Number.isNaN(due.getTime())) return false;
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  due.setHours(0, 0, 0, 0);
+  return due < today;
+}
+
 export default function App() {
   const [isAuthenticated, setIsAuthenticated] = useState(() =>
     Boolean(getAccessToken()),
@@ -43,6 +70,10 @@ export default function App() {
   const [confirmDeleteListId, setConfirmDeleteListId] = useState(null);
 
   const [newItemTitle, setNewItemTitle] = useState("");
+  const [newItemDueDate, setNewItemDueDate] = useState("");
+  const [editingDueItemId, setEditingDueItemId] = useState(null);
+  const [editingDueDate, setEditingDueDate] = useState("");
+
   const [isAuthSubmitting, setIsAuthSubmitting] = useState(false);
   const [isLoggingOut, setIsLoggingOut] = useState(false);
   const [isCreatingList, setIsCreatingList] = useState(false);
@@ -65,6 +96,9 @@ export default function App() {
     setEditingListId(null);
     setEditingListName("");
     setConfirmDeleteListId(null);
+    setNewItemDueDate("");
+    setEditingDueItemId(null);
+    setEditingDueDate("");
   }
 
   useEffect(() => {
@@ -98,10 +132,14 @@ export default function App() {
       if (confirmDeleteListId !== null) {
         setConfirmDeleteListId(null);
       }
+      if (editingDueItemId !== null) {
+        setEditingDueItemId(null);
+        setEditingDueDate("");
+      }
     }
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [editingListId, confirmDeleteListId]);
+  }, [editingListId, confirmDeleteListId, editingDueItemId]);
 
   async function refreshLists(signal) {
     const seq = ++listsRequestSeq.current;
@@ -163,8 +201,12 @@ export default function App() {
   useEffect(() => {
     if (!isAuthenticated || selectedListId === null) {
       setItems([]);
+      setEditingDueItemId(null);
+      setEditingDueDate("");
       return;
     }
+    setEditingDueItemId(null);
+    setEditingDueDate("");
     const controller = new AbortController();
     refreshItems(selectedListId, controller.signal);
     return () => controller.abort();
@@ -289,8 +331,10 @@ export default function App() {
       await createItem(selectedListId, {
         title: cleaned,
         position: items.length,
+        due_date: newItemDueDate || null,
       });
       setNewItemTitle("");
+      setNewItemDueDate("");
       await Promise.all([refreshItems(selectedListId), refreshLists()]);
     } catch (err) {
       if (err?.status !== 401) {
@@ -298,6 +342,32 @@ export default function App() {
       }
     } finally {
       setIsCreatingItem(false);
+    }
+  }
+
+  function startEditDueDate(item) {
+    setEditingDueItemId(item.id);
+    setEditingDueDate(item.due_date ? String(item.due_date).slice(0, 10) : "");
+  }
+
+  async function handleSaveDueDate(itemId, nextDueDate) {
+    if (selectedListId === null) return;
+
+    setErrorMessage("");
+    setItemBusy(itemId, true);
+    try {
+      await updateItem(selectedListId, itemId, {
+        due_date: nextDueDate ? nextDueDate : null,
+      });
+      setEditingDueItemId(null);
+      setEditingDueDate("");
+      await refreshItems(selectedListId);
+    } catch (err) {
+      if (err?.status !== 401) {
+        setErrorMessage(err?.message || "Could not update due date");
+      }
+    } finally {
+      setItemBusy(itemId, false);
     }
   }
 
@@ -559,7 +629,7 @@ export default function App() {
             type="button"
             onClick={handleLogout}
             disabled={isLoggingOut}
-            className="shrink-0 min-h-[42px] rounded-lg bg-slate-800 hover:bg-rose-600 disabled:opacity-50 px-3.5 py-1.5 text-sm font-medium text-slate-200 hover:text-white transition"
+            className="shrink-0 min-h-[44px] rounded-lg bg-slate-800 hover:bg-rose-600 disabled:opacity-50 px-3.5 py-1.5 text-sm font-medium text-slate-200 hover:text-white transition"
           >
             {isLoggingOut ? "Signing out..." : "Logout"}
           </button>
@@ -639,13 +709,13 @@ export default function App() {
                         maxLength={LIST_NAME_MAX_LENGTH}
                         value={editingListName}
                         onChange={(e) => setEditingListName(e.target.value)}
-                        className="w-full min-h-[42px] rounded-lg bg-slate-900 border border-slate-700 px-3 py-1.5 text-base sm:text-sm text-white focus:outline-none focus:border-indigo-500"
+                        className="w-full min-h-[44px] rounded-lg bg-slate-900 border border-slate-700 px-3 py-1.5 text-base sm:text-sm text-white focus:outline-none focus:border-indigo-500"
                       />
-                      <div className="flex items-center gap-2">
+                      <div className="flex flex-wrap items-center gap-2">
                         <button
                           type="submit"
                           disabled={isSavingList}
-                          className="flex-1 min-h-[40px] rounded-lg bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 px-3 py-1.5 text-xs font-medium text-white"
+                          className="flex-1 min-w-[90px] min-h-[40px] rounded-lg bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 px-3 py-1.5 text-xs font-medium text-white"
                         >
                           {isSavingList ? "Saving..." : "Save"}
                         </button>
@@ -666,18 +736,18 @@ export default function App() {
                       <p className="text-xs text-rose-300 break-words">
                         Delete &ldquo;{list.name}&rdquo; and all its tasks?
                       </p>
-                      <div className="flex items-center gap-2">
+                      <div className="flex flex-wrap items-center gap-2">
                         <button
                           type="button"
                           onClick={() => handleDeleteList(list.id)}
-                          className="min-h-[38px] rounded-lg bg-rose-600 hover:bg-rose-500 px-3 py-1 text-xs font-medium text-white"
+                          className="min-h-[40px] rounded-lg bg-rose-600 hover:bg-rose-500 px-3 py-1 text-xs font-medium text-white"
                         >
                           Confirm Delete
                         </button>
                         <button
                           type="button"
                           onClick={() => setConfirmDeleteListId(null)}
-                          className="min-h-[38px] rounded-lg bg-slate-700 hover:bg-slate-600 px-3 py-1 text-xs text-slate-200"
+                          className="min-h-[40px] rounded-lg bg-slate-700 hover:bg-slate-600 px-3 py-1 text-xs text-slate-200"
                         >
                           Keep
                         </button>
@@ -691,13 +761,13 @@ export default function App() {
                           setSelectedListId(list.id);
                           setMobilePane("tasks");
                         }}
-                        className={`w-full min-h-[40px] text-left px-1.5 py-1 rounded text-sm font-medium break-words flex items-center justify-between gap-2 ${
+                        className={`w-full min-h-[44px] text-left px-1.5 py-1 rounded text-sm font-medium break-words flex items-center justify-between gap-2 ${
                           isSelected
                             ? "text-indigo-200"
                             : "text-slate-200 hover:text-white"
                         }`}
                       >
-                        <span className="break-words">{list.name}</span>
+                        <span className="min-w-0 break-words">{list.name}</span>
                         <span className="shrink-0 rounded-full bg-slate-900 px-2 py-0.5 text-xs text-slate-400">
                           {list.open_count} open
                         </span>
@@ -708,7 +778,7 @@ export default function App() {
                           type="button"
                           onClick={() => startRenameList(list)}
                           aria-label={`Rename ${list.name}`}
-                          className="min-h-[36px] rounded-md px-2.5 text-xs text-slate-300 hover:bg-slate-700/70 hover:text-white transition"
+                          className="min-h-[38px] rounded-md px-2.5 text-xs text-slate-300 hover:bg-slate-700/70 hover:text-white transition"
                         >
                           Edit
                         </button>
@@ -716,7 +786,7 @@ export default function App() {
                           type="button"
                           onClick={() => setConfirmDeleteListId(list.id)}
                           aria-label={`Delete ${list.name}`}
-                          className="min-h-[36px] rounded-md px-2.5 text-xs text-rose-400 hover:bg-rose-950/60 hover:text-rose-300 transition"
+                          className="min-h-[38px] rounded-md px-2.5 text-xs text-rose-400 hover:bg-rose-950/60 hover:text-rose-300 transition"
                         >
                           Del
                         </button>
@@ -737,16 +807,16 @@ export default function App() {
             mobilePane === "lists" ? "hidden md:block" : "block"
           } md:col-span-2 min-w-0 rounded-2xl bg-slate-900 border border-slate-800 p-4 sm:p-5 space-y-4`}
         >
-          <div className="flex items-center justify-between md:hidden border-b border-slate-800 pb-2.5">
+          <div className="flex items-center justify-between gap-2 md:hidden border-b border-slate-800 pb-2.5">
             <button
               type="button"
               onClick={() => setMobilePane("lists")}
-              className="min-h-[38px] rounded-lg bg-slate-800 hover:bg-slate-700 px-3 py-1.5 text-xs font-medium text-slate-200 transition"
+              className="shrink-0 min-h-[40px] rounded-lg bg-slate-800 hover:bg-slate-700 px-3 py-1.5 text-xs font-medium text-slate-200 transition"
             >
               ← All Lists ({lists.length})
             </button>
             {activeList && (
-              <span className="text-xs text-slate-400 truncate max-w-[55%]">
+              <span className="text-xs text-slate-400 truncate min-w-0">
                 {activeList.name}
               </span>
             )}
@@ -755,7 +825,7 @@ export default function App() {
           {activeList ? (
             <>
               <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1.5 border-b border-slate-800 pb-3">
-                <h2 className="text-lg sm:text-xl font-semibold break-words">
+                <h2 className="text-lg sm:text-xl font-semibold min-w-0 break-words">
                   {activeList.name}
                 </h2>
                 <span className="text-xs text-slate-400 shrink-0">
@@ -763,7 +833,10 @@ export default function App() {
                 </span>
               </div>
 
-              <form onSubmit={handleCreateItem} className="flex flex-col sm:flex-row gap-2">
+              <form
+                onSubmit={handleCreateItem}
+                className="flex flex-col sm:flex-row gap-2"
+              >
                 <label htmlFor="new-item-title" className="sr-only">
                   Add a task
                 </label>
@@ -776,13 +849,26 @@ export default function App() {
                   placeholder="Add a task..."
                   className="flex-1 min-w-0 min-h-[44px] rounded-xl bg-slate-800 border border-slate-700 px-3.5 py-2 text-base sm:text-sm text-white focus:outline-none focus:border-indigo-500"
                 />
-                <button
-                  type="submit"
-                  disabled={isCreatingItem}
-                  className="shrink-0 min-h-[44px] rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 px-4 py-2 text-sm font-semibold text-white transition"
-                >
-                  {isCreatingItem ? "Adding..." : "Add Task"}
-                </button>
+                <div className="flex flex-col xs:flex-row sm:flex-row gap-2 shrink-0">
+                  <label htmlFor="new-item-due-date" className="sr-only">
+                    Due date
+                  </label>
+                  <input
+                    id="new-item-due-date"
+                    type="date"
+                    value={newItemDueDate}
+                    onChange={(e) => setNewItemDueDate(e.target.value)}
+                    aria-label="Task due date"
+                    className="w-full sm:w-auto min-w-0 min-h-[44px] rounded-xl bg-slate-800 border border-slate-700 px-3 py-2 text-base sm:text-sm text-slate-200 focus:outline-none focus:border-indigo-500"
+                  />
+                  <button
+                    type="submit"
+                    disabled={isCreatingItem}
+                    className="w-full sm:w-auto shrink-0 min-h-[44px] rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 px-4 py-2 text-sm font-semibold text-white transition"
+                  >
+                    {isCreatingItem ? "Adding..." : "Add Task"}
+                  </button>
+                </div>
               </form>
 
               <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
@@ -799,7 +885,7 @@ export default function App() {
                         type="button"
                         aria-pressed={isActive}
                         onClick={() => setItemFilter(tab.key)}
-                        className={`min-h-[38px] rounded-lg px-3 py-1.5 text-xs font-medium transition ${
+                        className={`min-h-[40px] rounded-lg px-3 py-1.5 text-xs font-medium transition ${
                           isActive
                             ? "bg-indigo-600 text-white"
                             : "bg-slate-800/80 text-slate-300 hover:bg-slate-800 hover:text-white"
@@ -815,7 +901,7 @@ export default function App() {
                   type="button"
                   onClick={handleClearCompleted}
                   disabled={completedCount === 0 || isClearingCompleted}
-                  className="min-h-[38px] rounded-lg bg-slate-800/80 hover:bg-rose-950/60 disabled:opacity-40 disabled:pointer-events-none px-3 py-1.5 text-xs font-medium text-rose-300 hover:text-rose-200 transition"
+                  className="w-full sm:w-auto min-h-[40px] rounded-lg bg-slate-800/80 hover:bg-rose-950/60 disabled:opacity-40 disabled:pointer-events-none px-3 py-1.5 text-xs font-medium text-rose-300 hover:text-rose-200 transition"
                 >
                   {isClearingCompleted
                     ? "Clearing..."
@@ -832,43 +918,121 @@ export default function App() {
                   {filteredItems.map((item) => {
                     const isBusy = busyItemIds.has(item.id);
                     const isDone = Boolean(item.completed);
+                    const isOverdue = isTaskOverdue(item);
+                    const isEditingDue = editingDueItemId === item.id;
 
                     return (
                       <li
                         key={item.id}
-                        className={`flex items-start justify-between gap-3 rounded-xl border px-3.5 py-2.5 transition ${
+                        className={`flex flex-col sm:flex-row sm:items-start justify-between gap-2.5 sm:gap-3 rounded-xl border px-3.5 py-2.5 transition ${
                           isDone
                             ? "bg-slate-900/60 border-slate-800/70 opacity-80"
                             : "bg-slate-800/60 border-slate-800"
                         }`}
                       >
-                        <label className="flex items-start gap-3 cursor-pointer flex-1 min-w-0 py-0.5">
-                          <input
-                            type="checkbox"
+                        <div className="flex-1 min-w-0 space-y-1.5">
+                          <label className="flex items-start gap-3 cursor-pointer py-0.5">
+                            <input
+                              type="checkbox"
+                              disabled={isBusy}
+                              checked={isDone}
+                              onChange={() => handleToggleItem(item)}
+                              className="mt-0.5 h-5 w-5 shrink-0 rounded accent-indigo-500"
+                            />
+                            <span
+                              className={`text-sm min-w-0 break-words ${
+                                isDone
+                                  ? "line-through text-slate-500"
+                                  : "text-slate-100"
+                              }`}
+                            >
+                              {item.title}
+                            </span>
+                          </label>
+
+                          {isEditingDue ? (
+                            <div className="flex flex-wrap items-center gap-2 pl-0 sm:pl-8">
+                              <input
+                                type="date"
+                                disabled={isBusy}
+                                value={editingDueDate}
+                                onChange={(e) => setEditingDueDate(e.target.value)}
+                                aria-label={`Edit due date for ${item.title}`}
+                                className="min-w-0 min-h-[38px] rounded-lg bg-slate-900 border border-slate-700 px-2.5 py-1 text-sm sm:text-xs text-white focus:outline-none focus:border-indigo-500"
+                              />
+                              <button
+                                type="button"
+                                disabled={isBusy}
+                                onClick={() =>
+                                  handleSaveDueDate(item.id, editingDueDate)
+                                }
+                                className="min-h-[38px] rounded-lg bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 px-3 py-1 text-xs font-medium text-white"
+                              >
+                                Save
+                              </button>
+                              {item.due_date && (
+                                <button
+                                  type="button"
+                                  disabled={isBusy}
+                                  onClick={() => handleSaveDueDate(item.id, "")}
+                                  className="min-h-[38px] rounded-lg bg-rose-950/70 hover:bg-rose-900/70 disabled:opacity-50 px-3 py-1 text-xs text-rose-300"
+                                >
+                                  Clear
+                                </button>
+                              )}
+                              <button
+                                type="button"
+                                disabled={isBusy}
+                                onClick={() => {
+                                  setEditingDueItemId(null);
+                                  setEditingDueDate("");
+                                }}
+                                className="min-h-[38px] rounded-lg bg-slate-700 hover:bg-slate-600 disabled:opacity-50 px-3 py-1 text-xs text-slate-200"
+                              >
+                                Cancel
+                              </button>
+                            </div>
+                          ) : (
+                            <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 pl-0 sm:pl-8">
+                              {item.due_date ? (
+                                <span
+                                  className={`inline-flex items-center rounded-md px-2 py-0.5 text-xs ${
+                                    isOverdue
+                                      ? "bg-rose-950/80 text-rose-300 border border-rose-800/70"
+                                      : "bg-slate-900/90 text-slate-400"
+                                  }`}
+                                >
+                                  Due {formatDueDate(item.due_date)}
+                                  {isOverdue ? " · Overdue" : ""}
+                                </span>
+                              ) : (
+                                <span className="text-xs text-slate-500">
+                                  No due date
+                                </span>
+                              )}
+                              <button
+                                type="button"
+                                disabled={isBusy}
+                                onClick={() => startEditDueDate(item)}
+                                className="min-h-[32px] text-xs text-indigo-400 hover:text-indigo-300 disabled:opacity-50"
+                              >
+                                {item.due_date ? "Edit date" : "Set date"}
+                              </button>
+                            </div>
+                          )}
+                        </div>
+
+                        <div className="flex justify-end sm:block shrink-0 border-t sm:border-t-0 border-slate-700/40 pt-1.5 sm:pt-0">
+                          <button
+                            type="button"
                             disabled={isBusy}
-                            checked={isDone}
-                            onChange={() => handleToggleItem(item)}
-                            className="mt-0.5 h-5 w-5 shrink-0 rounded accent-indigo-500"
-                          />
-                          <span
-                            className={`text-sm break-words ${
-                              isDone
-                                ? "line-through text-slate-500"
-                                : "text-slate-100"
-                            }`}
+                            onClick={() => handleDeleteItem(item.id)}
+                            aria-label={`Delete task ${item.title}`}
+                            className="min-h-[38px] rounded-md px-2.5 text-xs text-rose-400 hover:bg-rose-950/60 hover:text-rose-300 disabled:opacity-50 transition"
                           >
-                            {item.title}
-                          </span>
-                        </label>
-                        <button
-                          type="button"
-                          disabled={isBusy}
-                          onClick={() => handleDeleteItem(item.id)}
-                          aria-label={`Delete task ${item.title}`}
-                          className="shrink-0 min-h-[38px] rounded-md px-2.5 text-xs text-rose-400 hover:bg-rose-950/60 hover:text-rose-300 disabled:opacity-50 transition"
-                        >
-                          Delete
-                        </button>
+                            Delete
+                          </button>
+                        </div>
                       </li>
                     );
                   })}
