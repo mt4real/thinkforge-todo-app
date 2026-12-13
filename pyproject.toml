@@ -15,4 +15,4 @@ dependencies = [
 ]
 
 [tool.vercel]
-entrypoint = "test_probe:app"
+entrypoint = "backend.main:app"
