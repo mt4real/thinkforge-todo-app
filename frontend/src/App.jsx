@@ -629,7 +629,7 @@ export default function App() {
             type="button"
             onClick={handleLogout}
             disabled={isLoggingOut}
-            className="shrink-0 min-h-[44px] rounded-lg bg-slate-800 hover:bg-rose-600 disabled:opacity-50 px-3.5 py-1.5 text-sm font-medium text-slate-200 hover:text-white transition"
+            className="shrink-0 min-h-[42px] rounded-lg bg-slate-800 hover:bg-rose-600 disabled:opacity-50 px-3.5 py-1.5 text-sm font-medium text-slate-200 hover:text-white transition"
           >
             {isLoggingOut ? "Signing out..." : "Logout"}
           </button>
@@ -709,13 +709,13 @@ export default function App() {
                         maxLength={LIST_NAME_MAX_LENGTH}
                         value={editingListName}
                         onChange={(e) => setEditingListName(e.target.value)}
-                        className="w-full min-h-[44px] rounded-lg bg-slate-900 border border-slate-700 px-3 py-1.5 text-base sm:text-sm text-white focus:outline-none focus:border-indigo-500"
+                        className="w-full min-h-[42px] rounded-lg bg-slate-900 border border-slate-700 px-3 py-1.5 text-base sm:text-sm text-white focus:outline-none focus:border-indigo-500"
                       />
                       <div className="flex flex-wrap items-center gap-2">
                         <button
                           type="submit"
                           disabled={isSavingList}
-                          className="flex-1 min-w-[90px] min-h-[40px] rounded-lg bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 px-3 py-1.5 text-xs font-medium text-white"
+                          className="flex-1 min-w-[80px] min-h-[40px] rounded-lg bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 px-3 py-1.5 text-xs font-medium text-white"
                         >
                           {isSavingList ? "Saving..." : "Save"}
                         </button>
@@ -740,14 +740,14 @@ export default function App() {
                         <button
                           type="button"
                           onClick={() => handleDeleteList(list.id)}
-                          className="min-h-[40px] rounded-lg bg-rose-600 hover:bg-rose-500 px-3 py-1 text-xs font-medium text-white"
+                          className="min-h-[38px] rounded-lg bg-rose-600 hover:bg-rose-500 px-3 py-1 text-xs font-medium text-white"
                         >
                           Confirm Delete
                         </button>
                         <button
                           type="button"
                           onClick={() => setConfirmDeleteListId(null)}
-                          className="min-h-[40px] rounded-lg bg-slate-700 hover:bg-slate-600 px-3 py-1 text-xs text-slate-200"
+                          className="min-h-[38px] rounded-lg bg-slate-700 hover:bg-slate-600 px-3 py-1 text-xs text-slate-200"
                         >
                           Keep
                         </button>
@@ -761,7 +761,7 @@ export default function App() {
                           setSelectedListId(list.id);
                           setMobilePane("tasks");
                         }}
-                        className={`w-full min-h-[44px] text-left px-1.5 py-1 rounded text-sm font-medium break-words flex items-center justify-between gap-2 ${
+                        className={`w-full min-h-[40px] text-left px-1.5 py-1 rounded text-sm font-medium break-words flex items-center justify-between gap-2 ${
                           isSelected
                             ? "text-indigo-200"
                             : "text-slate-200 hover:text-white"
@@ -778,7 +778,7 @@ export default function App() {
                           type="button"
                           onClick={() => startRenameList(list)}
                           aria-label={`Rename ${list.name}`}
-                          className="min-h-[38px] rounded-md px-2.5 text-xs text-slate-300 hover:bg-slate-700/70 hover:text-white transition"
+                          className="min-h-[36px] rounded-md px-2.5 text-xs text-slate-300 hover:bg-slate-700/70 hover:text-white transition"
                         >
                           Edit
                         </button>
@@ -786,7 +786,7 @@ export default function App() {
                           type="button"
                           onClick={() => setConfirmDeleteListId(list.id)}
                           aria-label={`Delete ${list.name}`}
-                          className="min-h-[38px] rounded-md px-2.5 text-xs text-rose-400 hover:bg-rose-950/60 hover:text-rose-300 transition"
+                          className="min-h-[36px] rounded-md px-2.5 text-xs text-rose-400 hover:bg-rose-950/60 hover:text-rose-300 transition"
                         >
                           Del
                         </button>
@@ -811,7 +811,7 @@ export default function App() {
             <button
               type="button"
               onClick={() => setMobilePane("lists")}
-              className="shrink-0 min-h-[40px] rounded-lg bg-slate-800 hover:bg-slate-700 px-3 py-1.5 text-xs font-medium text-slate-200 transition"
+              className="shrink-0 min-h-[38px] rounded-lg bg-slate-800 hover:bg-slate-700 px-3 py-1.5 text-xs font-medium text-slate-200 transition"
             >
               ← All Lists ({lists.length})
             </button>
@@ -833,10 +833,7 @@ export default function App() {
                 </span>
               </div>
 
-              <form
-                onSubmit={handleCreateItem}
-                className="flex flex-col sm:flex-row gap-2"
-              >
+              <form onSubmit={handleCreateItem} className="flex flex-col sm:flex-row gap-2">
                 <label htmlFor="new-item-title" className="sr-only">
                   Add a task
                 </label>
@@ -849,26 +846,24 @@ export default function App() {
                   placeholder="Add a task..."
                   className="flex-1 min-w-0 min-h-[44px] rounded-xl bg-slate-800 border border-slate-700 px-3.5 py-2 text-base sm:text-sm text-white focus:outline-none focus:border-indigo-500"
                 />
-                <div className="flex flex-col xs:flex-row sm:flex-row gap-2 shrink-0">
-                  <label htmlFor="new-item-due-date" className="sr-only">
-                    Due date
-                  </label>
-                  <input
-                    id="new-item-due-date"
-                    type="date"
-                    value={newItemDueDate}
-                    onChange={(e) => setNewItemDueDate(e.target.value)}
-                    aria-label="Task due date"
-                    className="w-full sm:w-auto min-w-0 min-h-[44px] rounded-xl bg-slate-800 border border-slate-700 px-3 py-2 text-base sm:text-sm text-slate-200 focus:outline-none focus:border-indigo-500"
-                  />
-                  <button
-                    type="submit"
-                    disabled={isCreatingItem}
-                    className="w-full sm:w-auto shrink-0 min-h-[44px] rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 px-4 py-2 text-sm font-semibold text-white transition"
-                  >
-                    {isCreatingItem ? "Adding..." : "Add Task"}
-                  </button>
-                </div>
+                <label htmlFor="new-item-due-date" className="sr-only">
+                  Due date
+                </label>
+                <input
+                  id="new-item-due-date"
+                  type="date"
+                  value={newItemDueDate}
+                  onChange={(e) => setNewItemDueDate(e.target.value)}
+                  aria-label="Task due date"
+                  className="w-full sm:w-auto min-w-0 min-h-[44px] rounded-xl bg-slate-800 border border-slate-700 px-3 py-2 text-base sm:text-sm text-slate-200 focus:outline-none focus:border-indigo-500"
+                />
+                <button
+                  type="submit"
+                  disabled={isCreatingItem}
+                  className="w-full sm:w-auto shrink-0 min-h-[44px] rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 px-4 py-2 text-sm font-semibold text-white transition"
+                >
+                  {isCreatingItem ? "Adding..." : "Add Task"}
+                </button>
               </form>
 
               <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
@@ -885,7 +880,7 @@ export default function App() {
                         type="button"
                         aria-pressed={isActive}
                         onClick={() => setItemFilter(tab.key)}
-                        className={`min-h-[40px] rounded-lg px-3 py-1.5 text-xs font-medium transition ${
+                        className={`min-h-[38px] rounded-lg px-3 py-1.5 text-xs font-medium transition ${
                           isActive
                             ? "bg-indigo-600 text-white"
                             : "bg-slate-800/80 text-slate-300 hover:bg-slate-800 hover:text-white"
@@ -901,7 +896,7 @@ export default function App() {
                   type="button"
                   onClick={handleClearCompleted}
                   disabled={completedCount === 0 || isClearingCompleted}
-                  className="w-full sm:w-auto min-h-[40px] rounded-lg bg-slate-800/80 hover:bg-rose-950/60 disabled:opacity-40 disabled:pointer-events-none px-3 py-1.5 text-xs font-medium text-rose-300 hover:text-rose-200 transition"
+                  className="w-full sm:w-auto min-h-[38px] rounded-lg bg-slate-800/80 hover:bg-rose-950/60 disabled:opacity-40 disabled:pointer-events-none px-3 py-1.5 text-xs font-medium text-rose-300 hover:text-rose-200 transition"
                 >
                   {isClearingCompleted
                     ? "Clearing..."
@@ -958,7 +953,7 @@ export default function App() {
                                 value={editingDueDate}
                                 onChange={(e) => setEditingDueDate(e.target.value)}
                                 aria-label={`Edit due date for ${item.title}`}
-                                className="min-w-0 min-h-[38px] rounded-lg bg-slate-900 border border-slate-700 px-2.5 py-1 text-sm sm:text-xs text-white focus:outline-none focus:border-indigo-500"
+                                className="min-w-0 min-h-[36px] rounded-lg bg-slate-900 border border-slate-700 px-2.5 py-1 text-sm sm:text-xs text-white focus:outline-none focus:border-indigo-500"
                               />
                               <button
                                 type="button"
@@ -966,7 +961,7 @@ export default function App() {
                                 onClick={() =>
                                   handleSaveDueDate(item.id, editingDueDate)
                                 }
-                                className="min-h-[38px] rounded-lg bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 px-3 py-1 text-xs font-medium text-white"
+                                className="min-h-[36px] rounded-lg bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 px-2.5 py-1 text-xs font-medium text-white"
                               >
                                 Save
                               </button>
@@ -975,7 +970,7 @@ export default function App() {
                                   type="button"
                                   disabled={isBusy}
                                   onClick={() => handleSaveDueDate(item.id, "")}
-                                  className="min-h-[38px] rounded-lg bg-rose-950/70 hover:bg-rose-900/70 disabled:opacity-50 px-3 py-1 text-xs text-rose-300"
+                                  className="min-h-[36px] rounded-lg bg-rose-950/70 hover:bg-rose-900/70 disabled:opacity-50 px-2.5 py-1 text-xs text-rose-300"
                                 >
                                   Clear
                                 </button>
@@ -987,7 +982,7 @@ export default function App() {
                                   setEditingDueItemId(null);
                                   setEditingDueDate("");
                                 }}
-                                className="min-h-[38px] rounded-lg bg-slate-700 hover:bg-slate-600 disabled:opacity-50 px-3 py-1 text-xs text-slate-200"
+                                className="min-h-[36px] rounded-lg bg-slate-700 hover:bg-slate-600 disabled:opacity-50 px-2.5 py-1 text-xs text-slate-200"
                               >
                                 Cancel
                               </button>

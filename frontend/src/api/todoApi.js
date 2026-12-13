@@ -50,6 +50,42 @@ function normalizeBoolean(value, fieldName) {
   return value;
 }
 
+function normalizeDueDate(value) {
+  if (value === null || value === undefined) {
+    return null;
+  }
+  if (typeof value !== "string") {
+    throw new Error("Due date must be a date string or null");
+  }
+  if (value.includes("\x00")) {
+    throw new Error("Due date must not contain null bytes");
+  }
+
+  const cleaned = value.trim();
+  if (!cleaned) {
+    return null;
+  }
+
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(cleaned);
+  if (!match) {
+    throw new Error("Due date must be in YYYY-MM-DD format");
+  }
+
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  const check = new Date(Date.UTC(year, month - 1, day));
+  if (
+    check.getUTCFullYear() !== year ||
+    check.getUTCMonth() !== month - 1 ||
+    check.getUTCDate() !== day
+  ) {
+    throw new Error("Due date must be a valid calendar date");
+  }
+
+  return cleaned;
+}
+
 export function signupUser({ email, password } = {}, options = {}) {
   const cleanEmail = String(email ?? "").trim();
   const rawPassword = String(password ?? "");
@@ -167,7 +203,11 @@ export function fetchItems(listId, options = {}) {
   });
 }
 
-export function createItem(listId, { title, position = 0 } = {}, options = {}) {
+export function createItem(
+  listId,
+  { title, position = 0, due_date = null } = {},
+  options = {},
+) {
   const validListId = requirePositiveId(listId, "List ID");
   const cleanTitle = validateAndTrimText(
     title,
@@ -175,6 +215,7 @@ export function createItem(listId, { title, position = 0 } = {}, options = {}) {
     ITEM_TITLE_MAX_LENGTH,
   );
   const safePosition = normalizeNonNegativeInt(position, "Position");
+  const safeDueDate = normalizeDueDate(due_date);
 
   return apiRequest(`/api/lists/${validListId}/items`, {
     ...options,
@@ -182,6 +223,7 @@ export function createItem(listId, { title, position = 0 } = {}, options = {}) {
     body: {
       title: cleanTitle,
       position: safePosition,
+      due_date: safeDueDate,
     },
   });
 }
@@ -203,6 +245,9 @@ export function updateItem(listId, itemId, payload = {}, options = {}) {
   }
   if (payload && payload.position !== undefined) {
     body.position = normalizeNonNegativeInt(payload.position, "Position");
+  }
+  if (payload && payload.due_date !== undefined) {
+    body.due_date = normalizeDueDate(payload.due_date);
   }
 
   if (Object.keys(body).length === 0) {
