@@ -1,5 +1,5 @@
-from datetime import datetime, timezone
-from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, String
+from datetime import date, datetime, timezone
+from sqlalchemy import Boolean, Date, DateTime, ForeignKey, Integer, String
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from db import Base
 
@@ -58,6 +58,7 @@ class TodoItem(Base):
     title: Mapped[str] = mapped_column(String(255), nullable=False)  # Task description or title
     completed: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)  # True when the task is done
     position: Mapped[int] = mapped_column(Integer, default=0, nullable=False)  # Display order inside the list
+    due_date: Mapped[date | None] = mapped_column(Date, nullable=True, default=None)  # Optional target date for the task
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utc_now, nullable=False
     )  # When the task was created

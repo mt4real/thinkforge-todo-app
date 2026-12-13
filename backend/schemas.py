@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import date, datetime
 from typing import Optional
 from pydantic import (
     BaseModel,
@@ -147,6 +147,7 @@ class TodoItemCreate(BaseModel):
 
     title: str = Field(min_length=1, max_length=255)  # Task text up to 255 characters
     position: int = Field(default=0, ge=0)  # Display position (0 or higher; matches non-null DB column)
+    due_date: Optional[date] = None  # Optional target date for the task
 
     # Clean and check that the task title is not blank
     @field_validator("title")
@@ -162,6 +163,7 @@ class TodoItemUpdate(BaseModel):
     title: Optional[str] = Field(default=None, min_length=1, max_length=255)  # New task text, if changing
     completed: Optional[bool] = None  # True if finished, False if still open
     position: Optional[int] = Field(default=None, ge=0)  # New display order (0 or higher), if changing
+    due_date: Optional[date] = None  # New target date, or null to clear an existing due date
 
     # If a title is provided, clean it and reject blank text
     @field_validator("title")
@@ -189,5 +191,6 @@ class TodoItemOut(BaseModel):
     title: str  # Task text
     completed: bool  # Completion status
     position: int = 0  # Display order in the list
+    due_date: Optional[date] = None  # Optional target date for the task
     list_id: int  # Parent to-do list ID
     created_at: datetime  # Task creation timestamp

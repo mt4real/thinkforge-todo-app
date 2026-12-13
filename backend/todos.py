@@ -18,7 +18,7 @@ from security import logger, sanitize_log_data
 
 router = APIRouter(tags=["todos"])
 
-ALLOWED_ITEM_UPDATE_FIELDS = {"title", "completed", "position"}
+ALLOWED_ITEM_UPDATE_FIELDS = {"title", "completed", "position", "due_date"}
 
 
 def _log_audit(action: str, user_id: int, **details: object) -> None:
@@ -225,6 +225,7 @@ def create_item(
     item = TodoItem(
         title=payload.title,
         position=payload.position,
+        due_date=payload.due_date,
         completed=False,
         list_id=list_id,
         user_id=current_user.id,
