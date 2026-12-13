@@ -34,6 +34,7 @@ export default function App() {
   const [lists, setLists] = useState([]);
   const [selectedListId, setSelectedListId] = useState(null);
   const [items, setItems] = useState([]);
+  const [itemFilter, setItemFilter] = useState("all"); // "all" | "open" | "done"
 
   const [newListName, setNewListName] = useState("");
   const [editingListId, setEditingListId] = useState(null);
@@ -46,6 +47,7 @@ export default function App() {
   const [isCreatingList, setIsCreatingList] = useState(false);
   const [isSavingList, setIsSavingList] = useState(false);
   const [isCreatingItem, setIsCreatingItem] = useState(false);
+  const [isClearingCompleted, setIsClearingCompleted] = useState(false);
   const [busyItemIds, setBusyItemIds] = useState(() => new Set());
   const [isLoadingLists, setIsLoadingLists] = useState(false);
   const [isLoadingItems, setIsLoadingItems] = useState(false);
@@ -57,6 +59,7 @@ export default function App() {
     setLists([]);
     setSelectedListId(null);
     setItems([]);
+    setItemFilter("all");
     setEditingListId(null);
     setEditingListName("");
     setConfirmDeleteListId(null);
@@ -339,6 +342,47 @@ export default function App() {
     }
   }
 
+  async function handleClearCompleted() {
+    if (selectedListId === null || isClearingCompleted) return;
+    const completedItems = items.filter((item) => Boolean(item.completed));
+    if (completedItems.length === 0) return;
+
+    setErrorMessage("");
+    setIsClearingCompleted(true);
+    completedItems.forEach((item) => setItemBusy(item.id, true));
+
+    try {
+      const results = await Promise.allSettled(
+        completedItems.map(async (item) => {
+          await deleteItem(selectedListId, item.id);
+          return item.id;
+        }),
+      );
+
+      const succeededCount = results.filter(
+        (r) => r.status === "fulfilled",
+      ).length;
+      const failedCount = results.filter((r) => r.status === "rejected").length;
+
+      if (succeededCount > 0) {
+        await Promise.all([refreshItems(selectedListId), refreshLists()]);
+      }
+
+      if (failedCount > 0) {
+        setErrorMessage(
+          `Cleared ${succeededCount} task(s), but ${failedCount} could not be deleted.`,
+        );
+      }
+    } catch (err) {
+      if (err?.status !== 401) {
+        setErrorMessage(err?.message || "Could not clear completed tasks");
+      }
+    } finally {
+      completedItems.forEach((item) => setItemBusy(item.id, false));
+      setIsClearingCompleted(false);
+    }
+  }
+
   if (!isAuthenticated) {
     return (
       <main className="min-h-screen bg-slate-950 text-slate-100 flex items-center justify-center p-4 sm:p-6">
@@ -474,10 +518,31 @@ export default function App() {
   }
 
   const activeList = lists.find((list) => list.id === selectedListId) || null;
-  const completedCount = items.filter((item) => item.completed).length;
+  const completedCount = items.filter((item) => Boolean(item.completed)).length;
+  const openCount = items.length - completedCount;
   const orderedItems = [...items].sort(
     (a, b) => Number(Boolean(a.completed)) - Number(Boolean(b.completed)),
   );
+  const filteredItems = orderedItems.filter((item) => {
+    if (itemFilter === "open") return !Boolean(item.completed);
+    if (itemFilter === "done") return Boolean(item.completed);
+    return true;
+  });
+
+  const filterTabs = [
+    { key: "all", label: `All (${items.length})` },
+    { key: "open", label: `Open (${openCount})` },
+    { key: "done", label: `Done (${completedCount})` },
+  ];
+
+  const emptyMessage =
+    items.length === 0
+      ? "No tasks in this list yet."
+      : itemFilter === "open"
+        ? "No open tasks in this list."
+        : itemFilter === "done"
+          ? "No completed tasks in this list."
+          : "No tasks to display.";
 
   return (
     <div className="min-h-screen bg-slate-950 text-slate-100">
@@ -690,13 +755,51 @@ export default function App() {
                 </button>
               </form>
 
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div
+                  role="group"
+                  aria-label="Filter tasks by status"
+                  className="flex items-center gap-1.5"
+                >
+                  {filterTabs.map((tab) => {
+                    const isActive = itemFilter === tab.key;
+                    return (
+                      <button
+                        key={tab.key}
+                        type="button"
+                        aria-pressed={isActive}
+                        onClick={() => setItemFilter(tab.key)}
+                        className={`min-h-[34px] rounded-lg px-3 py-1 text-xs font-medium transition ${
+                          isActive
+                            ? "bg-indigo-600 text-white"
+                            : "bg-slate-800/80 text-slate-300 hover:bg-slate-800 hover:text-white"
+                        }`}
+                      >
+                        {tab.label}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                <button
+                  type="button"
+                  onClick={handleClearCompleted}
+                  disabled={completedCount === 0 || isClearingCompleted}
+                  className="min-h-[34px] rounded-lg bg-slate-800/80 hover:bg-rose-950/60 disabled:opacity-40 disabled:pointer-events-none px-3 py-1 text-xs font-medium text-rose-300 hover:text-rose-200 transition"
+                >
+                  {isClearingCompleted
+                    ? "Clearing..."
+                    : `Clear completed (${completedCount})`}
+                </button>
+              </div>
+
               {isLoadingItems ? (
                 <p className="text-sm text-slate-400 py-4 text-center">
                   Loading tasks...
                 </p>
               ) : (
                 <ul className="space-y-2">
-                  {orderedItems.map((item) => {
+                  {filteredItems.map((item) => {
                     const isBusy = busyItemIds.has(item.id);
                     const isDone = Boolean(item.completed);
 
@@ -739,9 +842,9 @@ export default function App() {
                       </li>
                     );
                   })}
-                  {orderedItems.length === 0 && (
+                  {filteredItems.length === 0 && (
                     <p className="text-sm text-slate-500 py-4 text-center">
-                      No tasks in this list yet.
+                      {emptyMessage}
                     </p>
                   )}
                 </ul>
