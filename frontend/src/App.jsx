@@ -33,6 +33,7 @@ export default function App() {
 
   const [lists, setLists] = useState([]);
   const [selectedListId, setSelectedListId] = useState(null);
+  const [mobilePane, setMobilePane] = useState("lists"); // "lists" | "tasks" on mobile
   const [items, setItems] = useState([]);
   const [itemFilter, setItemFilter] = useState("all"); // "all" | "open" | "done"
 
@@ -58,6 +59,7 @@ export default function App() {
   function resetWorkspaceState() {
     setLists([]);
     setSelectedListId(null);
+    setMobilePane("lists");
     setItems([]);
     setItemFilter("all");
     setEditingListId(null);
@@ -183,6 +185,7 @@ export default function App() {
       } else {
         await loginUser({ email, password });
         setPassword("");
+        setMobilePane("lists");
       }
     } catch (err) {
       setErrorMessage(err?.message || "Authentication failed");
@@ -221,6 +224,7 @@ export default function App() {
       await refreshLists();
       if (created?.id !== undefined && created?.id !== null) {
         setSelectedListId(created.id);
+        setMobilePane("tasks");
       }
     } catch (err) {
       if (err?.status !== 401) {
@@ -385,12 +389,12 @@ export default function App() {
 
   if (!isAuthenticated) {
     return (
-      <main className="min-h-screen bg-slate-950 text-slate-100 flex items-center justify-center p-4 sm:p-6">
+      <main className="min-h-screen bg-slate-950 text-slate-100 flex items-center justify-center px-4 py-6 sm:p-6">
         <div className="w-full max-w-md rounded-2xl bg-slate-900 border border-slate-800 p-5 sm:p-6 shadow-xl">
           <h1 className="text-xl sm:text-2xl font-bold tracking-tight mb-1">
             Todo Workspace
           </h1>
-          <p className="text-sm text-slate-400 mb-6">
+          <p className="text-sm text-slate-400 mb-5">
             {authMode === "login"
               ? "Sign in to manage your lists and tasks."
               : "Create an account (password must be at least 15 characters)."}
@@ -399,7 +403,7 @@ export default function App() {
           <div
             role="tablist"
             aria-label="Authentication mode"
-            className="grid grid-cols-2 gap-2 bg-slate-800/70 p-1 rounded-lg mb-5"
+            className="grid grid-cols-2 gap-2 bg-slate-800/70 p-1 rounded-xl mb-5"
           >
             <button
               type="button"
@@ -410,7 +414,7 @@ export default function App() {
                 setErrorMessage("");
                 setAuthNotice("");
               }}
-              className={`min-h-[40px] py-2 text-sm font-medium rounded-md transition ${
+              className={`min-h-[44px] py-2 text-sm font-medium rounded-lg transition ${
                 authMode === "login"
                   ? "bg-indigo-600 text-white"
                   : "text-slate-300 hover:text-white"
@@ -427,7 +431,7 @@ export default function App() {
                 setErrorMessage("");
                 setAuthNotice("");
               }}
-              className={`min-h-[40px] py-2 text-sm font-medium rounded-md transition ${
+              className={`min-h-[44px] py-2 text-sm font-medium rounded-lg transition ${
                 authMode === "signup"
                   ? "bg-indigo-600 text-white"
                   : "text-slate-300 hover:text-white"
@@ -471,7 +475,7 @@ export default function App() {
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 placeholder="you@example.com"
-                className="w-full min-h-[44px] rounded-lg bg-slate-800 border border-slate-700 px-3 py-2 text-sm text-white focus:outline-none focus:border-indigo-500"
+                className="w-full min-h-[46px] rounded-xl bg-slate-800 border border-slate-700 px-3.5 py-2.5 text-base sm:text-sm text-white focus:outline-none focus:border-indigo-500"
               />
             </div>
 
@@ -496,14 +500,14 @@ export default function App() {
                     ? "At least 15 characters (passphrases welcome)"
                     : "Enter your password"
                 }
-                className="w-full min-h-[44px] rounded-lg bg-slate-800 border border-slate-700 px-3 py-2 text-sm text-white focus:outline-none focus:border-indigo-500"
+                className="w-full min-h-[46px] rounded-xl bg-slate-800 border border-slate-700 px-3.5 py-2.5 text-base sm:text-sm text-white focus:outline-none focus:border-indigo-500"
               />
             </div>
 
             <button
               type="submit"
               disabled={isAuthSubmitting}
-              className="w-full min-h-[44px] rounded-lg bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 py-2.5 text-sm font-semibold text-white transition"
+              className="w-full min-h-[48px] rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 py-2.5 text-base sm:text-sm font-semibold text-white transition"
             >
               {isAuthSubmitting
                 ? "Please wait..."
@@ -546,7 +550,7 @@ export default function App() {
 
   return (
     <div className="min-h-screen bg-slate-950 text-slate-100">
-      <header className="sticky top-0 z-10 border-b border-slate-800 bg-slate-900/90 backdrop-blur">
+      <header className="sticky top-0 z-10 border-b border-slate-800 bg-slate-900/95 backdrop-blur">
         <div className="max-w-5xl mx-auto px-4 sm:px-6 py-3 flex items-center justify-between gap-3">
           <h1 className="text-base sm:text-lg font-bold tracking-tight truncate">
             Todo Workspace
@@ -555,14 +559,14 @@ export default function App() {
             type="button"
             onClick={handleLogout}
             disabled={isLoggingOut}
-            className="shrink-0 min-h-[40px] rounded-lg bg-slate-800 hover:bg-rose-600 disabled:opacity-50 px-3.5 py-1.5 text-sm font-medium text-slate-200 hover:text-white transition"
+            className="shrink-0 min-h-[42px] rounded-lg bg-slate-800 hover:bg-rose-600 disabled:opacity-50 px-3.5 py-1.5 text-sm font-medium text-slate-200 hover:text-white transition"
           >
             {isLoggingOut ? "Signing out..." : "Logout"}
           </button>
         </div>
       </header>
 
-      <main className="max-w-5xl mx-auto px-4 sm:px-6 py-5 sm:py-6 grid grid-cols-1 md:grid-cols-3 gap-5 sm:gap-6 items-start">
+      <main className="max-w-5xl mx-auto min-w-0 px-4 sm:px-6 py-4 sm:py-6 grid grid-cols-1 md:grid-cols-3 gap-4 sm:gap-6 items-start">
         {errorMessage && (
           <div
             role="alert"
@@ -572,7 +576,11 @@ export default function App() {
           </div>
         )}
 
-        <section className="md:col-span-1 rounded-2xl bg-slate-900 border border-slate-800 p-4 sm:p-5 space-y-4">
+        <section
+          className={`${
+            mobilePane === "tasks" ? "hidden md:block" : "block"
+          } md:col-span-1 min-w-0 rounded-2xl bg-slate-900 border border-slate-800 p-4 sm:p-5 space-y-4`}
+        >
           <div className="flex items-center justify-between">
             <h2 className="text-xs font-semibold uppercase tracking-wider text-slate-400">
               Your Lists
@@ -580,7 +588,7 @@ export default function App() {
             <span className="text-xs text-slate-500">{lists.length}</span>
           </div>
 
-          <form onSubmit={handleCreateList} className="flex flex-col sm:flex-row md:flex-col lg:flex-row gap-2">
+          <form onSubmit={handleCreateList} className="flex flex-col sm:flex-row gap-2">
             <label htmlFor="new-list-name" className="sr-only">
               New list name
             </label>
@@ -591,12 +599,12 @@ export default function App() {
               value={newListName}
               onChange={(e) => setNewListName(e.target.value)}
               placeholder="New list name..."
-              className="flex-1 min-w-0 min-h-[42px] rounded-lg bg-slate-800 border border-slate-700 px-3 py-2 text-sm text-white focus:outline-none focus:border-indigo-500"
+              className="flex-1 min-w-0 min-h-[44px] rounded-xl bg-slate-800 border border-slate-700 px-3.5 py-2 text-base sm:text-sm text-white focus:outline-none focus:border-indigo-500"
             />
             <button
               type="submit"
               disabled={isCreatingList}
-              className="shrink-0 min-h-[42px] rounded-lg bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 px-4 py-2 text-sm font-medium text-white transition"
+              className="shrink-0 min-h-[44px] rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 px-4 py-2 text-sm font-medium text-white transition"
             >
               {isCreatingList ? "Adding..." : "Add"}
             </button>
@@ -611,7 +619,7 @@ export default function App() {
               return (
                 <li
                   key={list.id}
-                  className={`rounded-xl p-2.5 transition ${
+                  className={`rounded-xl p-3 transition ${
                     isSelected
                       ? "bg-indigo-600/20 border border-indigo-500/40"
                       : "bg-slate-800/60 border border-transparent"
@@ -631,13 +639,13 @@ export default function App() {
                         maxLength={LIST_NAME_MAX_LENGTH}
                         value={editingListName}
                         onChange={(e) => setEditingListName(e.target.value)}
-                        className="w-full min-h-[40px] rounded-lg bg-slate-900 border border-slate-700 px-2.5 py-1.5 text-sm text-white focus:outline-none focus:border-indigo-500"
+                        className="w-full min-h-[42px] rounded-lg bg-slate-900 border border-slate-700 px-3 py-1.5 text-base sm:text-sm text-white focus:outline-none focus:border-indigo-500"
                       />
                       <div className="flex items-center gap-2">
                         <button
                           type="submit"
                           disabled={isSavingList}
-                          className="flex-1 min-h-[36px] rounded-lg bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 px-2.5 py-1 text-xs font-medium text-white"
+                          className="flex-1 min-h-[40px] rounded-lg bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 px-3 py-1.5 text-xs font-medium text-white"
                         >
                           {isSavingList ? "Saving..." : "Save"}
                         </button>
@@ -647,7 +655,7 @@ export default function App() {
                             setEditingListId(null);
                             setEditingListName("");
                           }}
-                          className="min-h-[36px] rounded-lg bg-slate-700 hover:bg-slate-600 px-2.5 py-1 text-xs text-slate-200"
+                          className="min-h-[40px] rounded-lg bg-slate-700 hover:bg-slate-600 px-3 py-1.5 text-xs text-slate-200"
                         >
                           Cancel
                         </button>
@@ -662,42 +670,45 @@ export default function App() {
                         <button
                           type="button"
                           onClick={() => handleDeleteList(list.id)}
-                          className="min-h-[36px] rounded-lg bg-rose-600 hover:bg-rose-500 px-3 py-1 text-xs font-medium text-white"
+                          className="min-h-[38px] rounded-lg bg-rose-600 hover:bg-rose-500 px-3 py-1 text-xs font-medium text-white"
                         >
                           Confirm Delete
                         </button>
                         <button
                           type="button"
                           onClick={() => setConfirmDeleteListId(null)}
-                          className="min-h-[36px] rounded-lg bg-slate-700 hover:bg-slate-600 px-3 py-1 text-xs text-slate-200"
+                          className="min-h-[38px] rounded-lg bg-slate-700 hover:bg-slate-600 px-3 py-1 text-xs text-slate-200"
                         >
                           Keep
                         </button>
                       </div>
                     </div>
                   ) : (
-                    <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="space-y-2">
                       <button
                         type="button"
-                        onClick={() => setSelectedListId(list.id)}
-                        className={`flex-1 min-w-[120px] min-h-[36px] text-left px-1.5 py-1 rounded text-sm font-medium break-words ${
+                        onClick={() => {
+                          setSelectedListId(list.id);
+                          setMobilePane("tasks");
+                        }}
+                        className={`w-full min-h-[40px] text-left px-1.5 py-1 rounded text-sm font-medium break-words flex items-center justify-between gap-2 ${
                           isSelected
                             ? "text-indigo-200"
                             : "text-slate-200 hover:text-white"
                         }`}
                       >
-                        {list.name}
-                      </button>
-
-                      <div className="flex items-center gap-1.5 shrink-0">
-                        <span className="rounded-full bg-slate-900 px-2 py-0.5 text-xs text-slate-400">
+                        <span className="break-words">{list.name}</span>
+                        <span className="shrink-0 rounded-full bg-slate-900 px-2 py-0.5 text-xs text-slate-400">
                           {list.open_count} open
                         </span>
+                      </button>
+
+                      <div className="flex items-center justify-end gap-1.5 pt-1 border-t border-slate-700/50">
                         <button
                           type="button"
                           onClick={() => startRenameList(list)}
                           aria-label={`Rename ${list.name}`}
-                          className="min-h-[34px] rounded-md px-2 text-xs text-slate-300 hover:bg-slate-700/70 hover:text-white transition"
+                          className="min-h-[36px] rounded-md px-2.5 text-xs text-slate-300 hover:bg-slate-700/70 hover:text-white transition"
                         >
                           Edit
                         </button>
@@ -705,7 +716,7 @@ export default function App() {
                           type="button"
                           onClick={() => setConfirmDeleteListId(list.id)}
                           aria-label={`Delete ${list.name}`}
-                          className="min-h-[34px] rounded-md px-2 text-xs text-rose-400 hover:bg-rose-950/60 hover:text-rose-300 transition"
+                          className="min-h-[36px] rounded-md px-2.5 text-xs text-rose-400 hover:bg-rose-950/60 hover:text-rose-300 transition"
                         >
                           Del
                         </button>
@@ -721,7 +732,26 @@ export default function App() {
           </ul>
         </section>
 
-        <section className="md:col-span-2 rounded-2xl bg-slate-900 border border-slate-800 p-4 sm:p-5 space-y-4">
+        <section
+          className={`${
+            mobilePane === "lists" ? "hidden md:block" : "block"
+          } md:col-span-2 min-w-0 rounded-2xl bg-slate-900 border border-slate-800 p-4 sm:p-5 space-y-4`}
+        >
+          <div className="flex items-center justify-between md:hidden border-b border-slate-800 pb-2.5">
+            <button
+              type="button"
+              onClick={() => setMobilePane("lists")}
+              className="min-h-[38px] rounded-lg bg-slate-800 hover:bg-slate-700 px-3 py-1.5 text-xs font-medium text-slate-200 transition"
+            >
+              ← All Lists ({lists.length})
+            </button>
+            {activeList && (
+              <span className="text-xs text-slate-400 truncate max-w-[55%]">
+                {activeList.name}
+              </span>
+            )}
+          </div>
+
           {activeList ? (
             <>
               <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1.5 border-b border-slate-800 pb-3">
@@ -744,22 +774,22 @@ export default function App() {
                   value={newItemTitle}
                   onChange={(e) => setNewItemTitle(e.target.value)}
                   placeholder="Add a task..."
-                  className="flex-1 min-w-0 min-h-[44px] rounded-lg bg-slate-800 border border-slate-700 px-3 py-2 text-sm text-white focus:outline-none focus:border-indigo-500"
+                  className="flex-1 min-w-0 min-h-[44px] rounded-xl bg-slate-800 border border-slate-700 px-3.5 py-2 text-base sm:text-sm text-white focus:outline-none focus:border-indigo-500"
                 />
                 <button
                   type="submit"
                   disabled={isCreatingItem}
-                  className="shrink-0 min-h-[44px] rounded-lg bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 px-4 py-2 text-sm font-semibold text-white transition"
+                  className="shrink-0 min-h-[44px] rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 px-4 py-2 text-sm font-semibold text-white transition"
                 >
                   {isCreatingItem ? "Adding..." : "Add Task"}
                 </button>
               </form>
 
-              <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
                 <div
                   role="group"
                   aria-label="Filter tasks by status"
-                  className="flex items-center gap-1.5"
+                  className="flex flex-wrap items-center gap-1.5"
                 >
                   {filterTabs.map((tab) => {
                     const isActive = itemFilter === tab.key;
@@ -769,7 +799,7 @@ export default function App() {
                         type="button"
                         aria-pressed={isActive}
                         onClick={() => setItemFilter(tab.key)}
-                        className={`min-h-[34px] rounded-lg px-3 py-1 text-xs font-medium transition ${
+                        className={`min-h-[38px] rounded-lg px-3 py-1.5 text-xs font-medium transition ${
                           isActive
                             ? "bg-indigo-600 text-white"
                             : "bg-slate-800/80 text-slate-300 hover:bg-slate-800 hover:text-white"
@@ -785,7 +815,7 @@ export default function App() {
                   type="button"
                   onClick={handleClearCompleted}
                   disabled={completedCount === 0 || isClearingCompleted}
-                  className="min-h-[34px] rounded-lg bg-slate-800/80 hover:bg-rose-950/60 disabled:opacity-40 disabled:pointer-events-none px-3 py-1 text-xs font-medium text-rose-300 hover:text-rose-200 transition"
+                  className="min-h-[38px] rounded-lg bg-slate-800/80 hover:bg-rose-950/60 disabled:opacity-40 disabled:pointer-events-none px-3 py-1.5 text-xs font-medium text-rose-300 hover:text-rose-200 transition"
                 >
                   {isClearingCompleted
                     ? "Clearing..."
@@ -806,19 +836,19 @@ export default function App() {
                     return (
                       <li
                         key={item.id}
-                        className={`flex items-start sm:items-center justify-between gap-3 rounded-xl border px-3.5 py-2.5 transition ${
+                        className={`flex items-start justify-between gap-3 rounded-xl border px-3.5 py-2.5 transition ${
                           isDone
                             ? "bg-slate-900/60 border-slate-800/70 opacity-80"
                             : "bg-slate-800/60 border-slate-800"
                         }`}
                       >
-                        <label className="flex items-start sm:items-center gap-3 cursor-pointer flex-1 min-w-0 py-0.5">
+                        <label className="flex items-start gap-3 cursor-pointer flex-1 min-w-0 py-0.5">
                           <input
                             type="checkbox"
                             disabled={isBusy}
                             checked={isDone}
                             onChange={() => handleToggleItem(item)}
-                            className="mt-0.5 sm:mt-0 h-4 w-4 shrink-0 rounded accent-indigo-500"
+                            className="mt-0.5 h-5 w-5 shrink-0 rounded accent-indigo-500"
                           />
                           <span
                             className={`text-sm break-words ${
@@ -835,7 +865,7 @@ export default function App() {
                           disabled={isBusy}
                           onClick={() => handleDeleteItem(item.id)}
                           aria-label={`Delete task ${item.title}`}
-                          className="shrink-0 min-h-[36px] rounded-md px-2.5 text-xs text-rose-400 hover:bg-rose-950/60 hover:text-rose-300 disabled:opacity-50 transition"
+                          className="shrink-0 min-h-[38px] rounded-md px-2.5 text-xs text-rose-400 hover:bg-rose-950/60 hover:text-rose-300 disabled:opacity-50 transition"
                         >
                           Delete
                         </button>
@@ -854,7 +884,7 @@ export default function App() {
             <p className="text-sm text-slate-400 py-8 text-center">
               {isLoadingLists
                 ? "Loading lists..."
-                : "Create or select a list on the left to view tasks."}
+                : "Create or select a list to view tasks."}
             </p>
           )}
         </section>
